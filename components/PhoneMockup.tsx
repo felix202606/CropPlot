@@ -14,9 +14,9 @@ export function PhoneMockup() {
           <p className="font-display text-xl font-semibold">Backyard Bed A</p>
         </div>
 
-        <div className="rounded-2xl bg-sky-50 p-3 text-xs ring-1 ring-sky-200">
-          <p className="font-semibold text-sky-900">❄️ Frost tonight: −1 °C</p>
-          <p className="mt-1 text-sky-900/70">Cover tomatoes and peppers before 8 pm.</p>
+        <div className="rounded-2xl bg-leaf-50 p-3 text-xs ring-1 ring-leaf-200">
+          <p className="font-semibold text-leaf-900">Basil sits next to tomato</p>
+          <p className="mt-1 text-leaf-800/80">The bed grid marks neighbours that help.</p>
         </div>
 
         <div className="grid grid-cols-4 gap-1.5 rounded-2xl bg-soil-100 p-2">
@@ -36,8 +36,8 @@ export function PhoneMockup() {
             <span className="rounded-full bg-leaf-100 px-2 py-0.5 font-semibold text-leaf-700">Today</span>
           </div>
           <div className="flex items-center justify-between rounded-xl bg-white p-3 ring-1 ring-soil-100">
-            <span>🥗 Saved this season</span>
-            <span className="font-semibold text-leaf-700">$214.60</span>
+            <span>🍅 Cherry tomato</span>
+            <span className="font-semibold text-leaf-700">Harvest countdown</span>
           </div>
         </div>
       </div>

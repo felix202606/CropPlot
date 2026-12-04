@@ -74,6 +74,16 @@ class _AuthPageState extends State<AuthPage> {
     }
   }
 
+  InputDecoration _field(String label) {
+    return InputDecoration(
+      labelText: label,
+      filled: true,
+      fillColor: Colors.white,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Color(0xFFE4E8E2))),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Color(0xFFE4E8E2))),
+    );
+  }
+
   Future<void> _oauth(OAuthProvider provider) async {
     setState(() {
       _busy = true;
@@ -113,36 +123,54 @@ class _AuthPageState extends State<AuthPage> {
         child: ListView(
           padding: const EdgeInsets.all(24),
           children: [
-            const SizedBox(height: 48),
+            const SizedBox(height: 36),
             Image.asset('assets/logo.png', height: 72),
+            const SizedBox(height: 16),
+            Text(
+              _creating ? 'Create your yard' : 'Welcome back',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Color(0xFF1F2A22)),
+            ),
             const SizedBox(height: 8),
-            const Text('Use the same email as cropplot.com so Pro can unlock.'),
-            const SizedBox(height: 24),
+            const Text(
+              'Use the same email as cropplot.com so Pro can unlock.',
+              textAlign: TextAlign.center,
+              style: TextStyle(height: 1.35, color: Color(0xFF8B918A)),
+            ),
+            const SizedBox(height: 28),
             OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+                shape: const StadiumBorder(),
+              ),
               onPressed: _busy ? null : () => _oauth(OAuthProvider.google),
               child: const Text('Continue with Google'),
             ),
             const SizedBox(height: 8),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2B2118)),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF2B2118),
+                minimumSize: const Size.fromHeight(48),
+                shape: const StadiumBorder(),
+              ),
               onPressed: _busy ? null : () => _oauth(OAuthProvider.apple),
               child: const Text('Continue with Apple'),
             ),
             const SizedBox(height: 20),
-            const Text('or use email'),
+            const Text('or use email', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF8B918A))),
             const SizedBox(height: 12),
             TextField(
               controller: _email,
               keyboardType: TextInputType.emailAddress,
               autofillHints: const [AutofillHints.email],
-              decoration: const InputDecoration(labelText: 'Email'),
+              decoration: _field('Email'),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _password,
               obscureText: true,
               autofillHints: const [AutofillHints.password],
-              decoration: const InputDecoration(labelText: 'Password'),
+              decoration: _field('Password'),
               onSubmitted: (_) => _busy ? null : _submit(),
             ),
             if (_message != null) ...[
@@ -156,6 +184,11 @@ class _AuthPageState extends State<AuthPage> {
             ],
             const SizedBox(height: 20),
             FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF2F9E44),
+                minimumSize: const Size.fromHeight(48),
+                shape: const StadiumBorder(),
+              ),
               onPressed: _busy ? null : _submit,
               child: Text(_busy ? 'Please wait…' : (_creating ? 'Create account' : 'Sign in')),
             ),

@@ -1,28 +1,12 @@
-"use client";
-
-import { asHomeCopy, defaultHomeCopy, type HomeCopy } from "@/lib/home-copy";
-import { browserSupabase } from "@/lib/supabase-browser";
+import { defaultHomeCopy } from "@/lib/home-copy";
 import Link from "next/link";
-import { useEffect, useState } from "react";
 
 function lines(value: string) {
   return value.split("\n");
 }
 
 export function HomeHero() {
-  const [copy, setCopy] = useState<HomeCopy>(defaultHomeCopy);
-
-  useEffect(() => {
-    browserSupabase()
-      .from("site_copy")
-      .select("data")
-      .eq("slug", "home")
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data?.data) setCopy(asHomeCopy(data.data));
-      });
-  }, []);
-
+  const copy = defaultHomeCopy;
   const headline = lines(copy.headline);
 
   return (
@@ -39,7 +23,25 @@ export function HomeHero() {
         ))}
       </h1>
       <p className="mt-6 max-w-lg text-lg text-soil-900/75">{copy.subhead}</p>
-      <div className="mt-8 flex flex-wrap gap-3">
+      <form action="/quiz/" method="get" className="mt-8 max-w-lg rounded-3xl bg-white p-3 shadow-lg shadow-leaf-900/10 ring-1 ring-soil-100">
+        <label htmlFor="location" className="px-2 text-xs font-semibold uppercase tracking-wider text-leaf-700">
+          City or USDA zone
+        </label>
+        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+          <input
+            id="location"
+            name="location"
+            required
+            placeholder="Austin, Seattle, or zone 9b"
+            className="min-w-0 flex-1 rounded-full bg-soil-50 px-4 py-3 text-sm outline-none ring-1 ring-soil-100 focus:ring-leaf-500"
+          />
+          <button type="submit" className="rounded-full bg-leaf-600 px-5 py-3 text-sm font-semibold text-white hover:bg-leaf-700">
+            See the season
+          </button>
+        </div>
+        <p className="px-2 pt-2 text-xs text-soil-900/55">Season guide: see which crops suit the season in your zone.</p>
+      </form>
+      <div className="mt-5 flex flex-wrap gap-3">
         <Link
           href={copy.primaryHref || "#download"}
           className="rounded-full bg-leaf-600 px-6 py-3 font-semibold text-white hover:bg-leaf-700"

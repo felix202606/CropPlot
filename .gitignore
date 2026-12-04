@@ -35,9 +35,20 @@ yarn-error.log*
 .dev.vars
 .wrangler
 
+# local model keys — never commit
+gemini-key
+gemini-key.txt
+
 # vercel
 .vercel
 
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local agent / editor config
+.cursor/
+
+# Flutter build output (root /build does not cover this)
+mobile/build/
+mobile/.dart_tool/

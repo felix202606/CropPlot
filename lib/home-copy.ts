@@ -16,21 +16,21 @@ export type DownloadCopy = {
 };
 
 export const defaultHomeCopy: HomeCopy = {
-  eyebrow: "🌱 Coming soon to iOS & Android",
+  eyebrow: "CropPlot · Vegetable garden planner for iPhone and Android",
   headline: "Grow more food.\nLose fewer plants.",
   subhead:
-    "CropPlot is the smart garden planner for home growers. Map your beds, get watering and harvest reminders, diagnose sick plants with a photo, and get warned before frost hits.",
-  primaryLabel: "Start free",
-  primaryHref: "#download",
+    "CropPlot is a vegetable garden planner for iPhone and Android. Plan two beds, follow 30 crops, and see which neighbours help. Pro adds more beds and a photo diagnosis.",
+  primaryLabel: "See the crops",
+  primaryHref: "/companion-planting/",
   secondaryLabel: "See features",
   secondaryHref: "#features",
-  footnote: "Free forever for unlimited plants. Pro from $35.99/year.",
+  footnote: "Free for 2 beds and 30 crops. Pro is $9.99/month or $49.99/year.",
 };
 
 export const defaultDownloadCopy: DownloadCopy = {
-  title: "Your best season starts here",
-  body: "CropPlot is launching soon on the App Store and Google Play. Want early access?",
-  cta: "Join the early access list",
+  title: "CropPlot for iPhone and Android",
+  body: "The garden stays on your phone. Sign in with the same email you use on this site when you turn Pro on.",
+  cta: "Email us",
 };
 
 export function asHomeCopy(value: unknown): HomeCopy {

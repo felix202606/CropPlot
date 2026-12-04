@@ -12,4 +12,19 @@ export interface Env {
   SUPABASE_ANON_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   DIAGNOSES?: R2Bucket;
+  GEMINI_API_KEY?: string;
+
+  // RevenueCat sends this exact string in the Authorization header; we compare
+  // against it to authenticate the webhook.
+  REVENUECAT_WEBHOOK_AUTH?: string;
+
+  // Brevo (email) — a REST API key plus the verified sender identity.
+  BREVO_API_KEY?: string;
+  BREVO_SENDER_EMAIL?: string;
+  BREVO_SENDER_NAME?: string;
+
+  // Firebase Cloud Messaging (push) service account for the FCM v1 API.
+  FCM_PROJECT_ID?: string;
+  FCM_CLIENT_EMAIL?: string;
+  FCM_PRIVATE_KEY?: string;
 }

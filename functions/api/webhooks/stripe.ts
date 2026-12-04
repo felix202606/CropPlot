@@ -1,27 +1,27 @@
-import type { Env } from "../lib/env";
-import { stripeGet, verifyStripeSignature } from "../lib/stripe";
-import { profileIdByEmail, upsertSubscription } from "../lib/supabase";
+import type { Env } from "../../lib/env";
+import { creditAffiliateCommission, mirrorSubscription, refundAffiliateCommission } from "../../lib/crm";
+import { stripeGet, verifyStripeSignature } from "../../lib/stripe";
+import { profileIdByEmail } from "../../lib/supabase";
+
+type StripePrice = { id?: string; unit_amount?: number | null; currency?: string };
 
 type StripeSubscription = {
   id: string;
   customer: string | { id?: string };
   status: string;
   current_period_end?: number;
-  items?: { data?: { price?: { id?: string }; current_period_end?: number }[] };
+  items?: { data?: { price?: StripePrice; current_period_end?: number }[] };
 };
 
-type StripeEvent = {
-  type: string;
-  data: { object: Record<string, unknown> };
-};
+type StripeEvent = { type: string; data: { object: Record<string, unknown> } };
 
 function periodEnd(sub: StripeSubscription) {
   const unix = sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end;
   return unix ? new Date(unix * 1000).toISOString() : null;
 }
 
-function priceId(sub: StripeSubscription) {
-  return sub.items?.data?.[0]?.price?.id ?? null;
+function price(sub: StripeSubscription): StripePrice | undefined {
+  return sub.items?.data?.[0]?.price;
 }
 
 function customerIdOf(sub: StripeSubscription) {
@@ -41,25 +41,43 @@ async function saveSubscription(env: Env, subscription: StripeSubscription, emai
 
   let resolved = email ?? null;
   if (!resolved) {
-    const customer = (await stripeGet(env.STRIPE_SECRET_KEY, `customers/${customerId}`)) as { email?: string | null };
+    const customer = (await stripeGet(env.STRIPE_SECRET_KEY, `customers/${customerId}`)) as {
+      email?: string | null;
+    };
     resolved = customer.email ?? null;
   }
   if (!resolved) return;
 
-  await upsertSubscription(env, {
+  const p = price(subscription);
+  const amountUsd = p?.unit_amount != null ? p.unit_amount / 100 : null;
+  const userId = await profileIdByEmail(env, resolved);
+  const active = subscription.status === "active" || subscription.status === "trialing";
+
+  const subscriptionId = await mirrorSubscription(env, {
     email: resolved,
-    user_id: await profileIdByEmail(env, resolved),
-    stripe_customer_id: customerId,
-    stripe_subscription_id: subscription.id,
+    user_id: userId,
+    provider: "stripe",
+    provider_subscription_id: subscription.id,
+    plan_id: p?.id ?? null,
     status: subscription.status,
-    price_id: priceId(subscription),
+    amount_usd: amountUsd,
     current_period_end: periodEnd(subscription),
+  });
+
+  await creditAffiliateCommission(env, {
+    referredUserId: userId,
+    subscriptionId,
+    amountUsd,
+    active,
   });
 }
 
 async function syncSubscription(env: Env, subscriptionId: string, email?: string | null) {
   if (!env.STRIPE_SECRET_KEY) return;
-  const subscription = (await stripeGet(env.STRIPE_SECRET_KEY, `subscriptions/${subscriptionId}`)) as StripeSubscription;
+  const subscription = (await stripeGet(
+    env.STRIPE_SECRET_KEY,
+    `subscriptions/${subscriptionId}`,
+  )) as StripeSubscription;
   await saveSubscription(env, subscription, email);
 }
 
@@ -73,9 +91,19 @@ async function syncCustomer(env: Env, customerId: string) {
   if (subscription) await saveSubscription(env, subscription);
 }
 
+async function userIdForCustomer(env: Env, customerId: string) {
+  if (!env.STRIPE_SECRET_KEY) return null;
+  const customer = (await stripeGet(env.STRIPE_SECRET_KEY, `customers/${customerId}`)) as {
+    email?: string | null;
+  };
+  return customer.email ? profileIdByEmail(env, customer.email) : null;
+}
+
 async function customerFromCharge(env: Env, chargeId: string) {
   if (!env.STRIPE_SECRET_KEY) return null;
-  const charge = (await stripeGet(env.STRIPE_SECRET_KEY, `charges/${chargeId}`)) as { customer?: string | null };
+  const charge = (await stripeGet(env.STRIPE_SECRET_KEY, `charges/${chargeId}`)) as {
+    customer?: string | null;
+  };
   return typeof charge.customer === "string" ? charge.customer : null;
 }
 
@@ -95,7 +123,8 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
 
   if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const email =
-      (object.customer_details as { email?: string } | undefined)?.email ?? (object.customer_email as string | undefined);
+      (object.customer_details as { email?: string } | undefined)?.email ??
+      (object.customer_email as string | undefined);
     const subscriptionId = object.subscription as string | undefined;
     if (object.payment_status !== "unpaid" && subscriptionId) await syncSubscription(env, subscriptionId, email);
   }
@@ -115,12 +144,17 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     else if (typeof object.customer === "string") await syncCustomer(env, object.customer);
   }
 
-  if (event.type === "charge.refunded") {
-    const customerId = object.customer as string | undefined;
-    if (customerId) await syncCustomer(env, customerId);
+  if (event.type === "charge.refunded" || event.type === "charge.dispute.created") {
+    const customerId =
+      (object.customer as string | undefined) ??
+      (typeof object.charge === "string" ? await customerFromCharge(env, object.charge) : null);
+    if (customerId) {
+      await syncCustomer(env, customerId);
+      await refundAffiliateCommission(env, await userIdForCustomer(env, customerId));
+    }
   }
 
-  if (event.type === "charge.dispute.created" || event.type === "radar.early_fraud_warning.created") {
+  if (event.type === "radar.early_fraud_warning.created") {
     const chargeId = object.charge as string | undefined;
     const customerId = chargeId ? await customerFromCharge(env, chargeId) : null;
     if (customerId) await syncCustomer(env, customerId);

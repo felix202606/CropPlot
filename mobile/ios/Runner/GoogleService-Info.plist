@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CLIENT_ID</key>
+	<string>752095837643-8h05g133fhegbp9o5v6ee2b0jg64eafq.apps.googleusercontent.com</string>
+	<key>REVERSED_CLIENT_ID</key>
+	<string>com.googleusercontent.apps.752095837643-8h05g133fhegbp9o5v6ee2b0jg64eafq</string>
+	<key>ANDROID_CLIENT_ID</key>
+	<string>752095837643-uhrc821bfjhc30abm8cs5jbhii7vtaig.apps.googleusercontent.com</string>
+	<key>API_KEY</key>
+	<string>AIzaSyBxw48f1zADZp35ibuD5GbrQv2icqltNYE</string>
+	<key>GCM_SENDER_ID</key>
+	<string>752095837643</string>
+	<key>PLIST_VERSION</key>
+	<string>1</string>
+	<key>BUNDLE_ID</key>
+	<string>com.cropplot.app</string>
+	<key>PROJECT_ID</key>
+	<string>cropplot</string>
+	<key>STORAGE_BUCKET</key>
+	<string>cropplot.firebasestorage.app</string>
+	<key>IS_ADS_ENABLED</key>
+	<false></false>
+	<key>IS_ANALYTICS_ENABLED</key>
+	<true></true>
+	<key>IS_APPINVITE_ENABLED</key>
+	<true></true>
+	<key>IS_GCM_ENABLED</key>
+	<true></true>
+	<key>IS_SIGNIN_ENABLED</key>
+	<true></true>
+	<key>GOOGLE_APP_ID</key>
+	<string>1:752095837643:ios:b492549ade348fa057ca4e</string>
+</dict>
+</plist>

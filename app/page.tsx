@@ -1,28 +1,51 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+import { CompareTable } from "@/components/CompareTable";
+import { JsonLd } from "@/components/JsonLd";
 import { DownloadBand } from "@/components/DownloadBand";
+import { GuideHubs } from "@/components/GuideHubs";
 import { HomeHero } from "@/components/HomeHero";
 import { PhoneMockup } from "@/components/PhoneMockup";
 import { Pricing } from "@/components/Pricing";
-import { WebBanner } from "@/components/WebBanner";
 import { plants } from "@/lib/plants";
-import { faqs, features, site } from "@/lib/site";
+import { faqs, features, plans, site } from "@/lib/site";
+import { organizationJsonLd, webPageJsonLd, webSiteJsonLd } from "@/lib/seo";
+
+const priceValue = (price: string) => price.replace(/[^0-9.]/g, "");
+const planById = (id: "free" | "monthly" | "annual") => plans.find((plan) => plan.id === id);
 
 const jsonLd = {
   "@context": "https://schema.org",
   "@graph": [
+    organizationJsonLd(),
+    webSiteJsonLd(),
+    webPageJsonLd({
+      path: "/",
+      name: `${site.name} — Smart Vegetable Garden Planner`,
+      description: site.description,
+    }),
     {
       "@type": "SoftwareApplication",
+      "@id": `${site.url}/#app`,
       name: site.name,
+      url: `${site.url}/`,
       operatingSystem: "iOS, Android",
       applicationCategory: "LifestyleApplication",
       description: site.description,
-      offers: [
-        { "@type": "Offer", price: "0", priceCurrency: "USD", name: "Free" },
-        { "@type": "Offer", price: "35.99", priceCurrency: "USD", name: "Pro (yearly)" },
-      ],
+      publisher: { "@id": `${site.url}/#organization` },
+      offers: (["free", "monthly", "annual"] as const)
+        .map((id) => planById(id))
+        .filter((plan) => plan !== undefined)
+        .map((plan) => ({
+          "@type": "Offer",
+          price: priceValue(plan.price),
+          priceCurrency: "USD",
+          name: plan.id === "free" ? "Free" : `Pro (${plan.period.replace("per ", "")})`,
+        })),
     },
     {
       "@type": "FAQPage",
+      "@id": `${site.url}/#faq`,
       mainEntity: faqs.map((f) => ({
         "@type": "Question",
         name: f.q,
@@ -32,15 +55,15 @@ const jsonLd = {
   ],
 };
 
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
+
 export default function Home() {
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-      />
+      <JsonLd data={jsonLd} />
 
-      <WebBanner />
       <section className="relative overflow-hidden">
         <div className="absolute inset-x-0 top-0 -z-10 h-[38rem] bg-gradient-to-b from-leaf-100/70 to-transparent" />
         <div className="mx-auto grid max-w-6xl items-center gap-14 px-5 py-16 md:grid-cols-2 md:py-24">
@@ -55,8 +78,7 @@ export default function Home() {
             Everything your garden needs
           </h2>
           <p className="mx-auto mt-4 max-w-2xl text-center text-soil-900/70">
-            Start with a powerful free planner. Upgrade to Pro when you want AI diagnosis,
-            weather intelligence and harvest insights.
+            Two beds and 30 crops are free. Pro adds more beds and a photo diagnosis.
           </p>
           <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {features.map((f) => (
@@ -103,21 +125,30 @@ export default function Home() {
             </h2>
             <p className="mt-4 text-soil-900/75">
               Spotted yellow leaves, holes or powdery spots? Take a picture and CropPlot&apos;s
-              AI identifies the most likely pest or disease, then gives you an organic-first
-              treatment plan you can start today. Every diagnosis is saved to the plant&apos;s
-              history so you can track recovery.
+              photo diagnosis names the most likely problem, then gives an organic-first
+              treatment plan. Photo diagnosis is part of Pro. The free app includes a symptom checker.
             </p>
           </div>
         </div>
       </section>
 
-      <section id="pricing" className="scroll-mt-20 bg-white py-20">
+      <section className="bg-white py-20">
+        <div className="mx-auto max-w-6xl px-5">
+          <h2 className="text-center font-display text-4xl font-semibold text-leaf-900">How CropPlot compares</h2>
+          <p className="mx-auto mt-4 mb-10 max-w-2xl text-center text-soil-900/70">
+            The grid, the 30 crop cards, and photo diagnosis are in the app.
+          </p>
+          <CompareTable />
+        </div>
+      </section>
+
+      <section id="pricing" className="scroll-mt-20 py-20">
         <div className="mx-auto max-w-6xl px-5">
           <h2 className="text-center font-display text-4xl font-semibold text-leaf-900">
             Simple pricing
           </h2>
           <p className="mx-auto mt-4 mb-14 max-w-xl text-center text-soil-900/70">
-            One season of saved tomatoes pays for Pro.
+            Monthly is $9.99. Annual is $49.99.
           </p>
           <Pricing />
         </div>
@@ -128,10 +159,10 @@ export default function Home() {
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h2 className="font-display text-4xl font-semibold text-leaf-900">
-                Companion planting guide
+                30 crops
               </h2>
               <p className="mt-3 max-w-xl text-soil-900/70">
-                Which vegetables grow well together, and which to keep apart.
+                The same vegetables, herbs and fruit as the CropPlot app, with the neighbours that help and the ones to keep apart.
               </p>
             </div>
             <Link href="/companion-planting/" className="font-semibold text-leaf-700 hover:underline">
@@ -139,7 +170,7 @@ export default function Home() {
             </Link>
           </div>
           <div className="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            {plants.slice(0, 12).map((p) => (
+            {plants.map((p) => (
               <Link
                 key={p.slug}
                 href={`/companion-planting/${p.slug}/`}
@@ -150,6 +181,7 @@ export default function Home() {
               </Link>
             ))}
           </div>
+          <GuideHubs />
         </div>
       </section>
 

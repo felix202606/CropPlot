@@ -1,3 +1,4 @@
+import { PageJsonLd } from "@/components/PageJsonLd";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { plants } from "@/lib/plants";
@@ -5,18 +6,23 @@ import { plants } from "@/lib/plants";
 export const metadata: Metadata = {
   title: "Companion Planting Guide: What to Plant Together",
   description:
-    "Free companion planting chart for home vegetable gardens. See which vegetables, herbs and flowers grow well together and which to keep apart.",
+    "Companion planting for the 30 crops in CropPlot. See which vegetables, herbs and fruit grow well together and which to keep apart.",
   alternates: { canonical: "/companion-planting/" },
 };
 
 export default function CompanionIndex() {
   return (
     <section className="mx-auto max-w-6xl px-5 py-16">
+      <PageJsonLd
+        path="/companion-planting/"
+        name="Companion Planting Guide"
+        description="Companion planting for the 30 crops in CropPlot. See which vegetables, herbs and fruit grow well together and which to keep apart."
+        type="CollectionPage"
+        breadcrumbs={[{ name: "Home", path: "/" }, { name: "Companion Planting", path: "/companion-planting/" }]}
+      />
       <h1 className="font-display text-5xl font-semibold text-leaf-900">Companion Planting Guide</h1>
       <p className="mt-4 max-w-2xl text-lg text-soil-900/75">
-        Some plants help each other by deterring pests, adding nitrogen or sharing space
-        efficiently. Others compete or spread disease. Pick a plant to see its best and worst
-        neighbours.
+        These are the 30 crops in the CropPlot app. Some help each other. Others compete or share disease. Pick one to see its neighbours.
       </p>
       <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {plants.map((p) => (

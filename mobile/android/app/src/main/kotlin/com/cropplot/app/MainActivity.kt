@@ -1,4 +1,4 @@
-package com.cropplot.cropplot_app
+package com.cropplot.app
 
 import io.flutter.embedding.android.FlutterActivity
 

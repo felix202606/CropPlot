@@ -2,19 +2,21 @@ import { plans } from "@/lib/site";
 
 export function Pricing() {
   return (
-    <div className="mx-auto grid max-w-4xl gap-6 md:grid-cols-2">
+    <div>
+      <div className="mx-auto grid max-w-5xl gap-6 md:grid-cols-3">
       {plans.map((plan) => (
         <div
           key={plan.id}
+          data-plan={plan.id}
           className={`relative flex flex-col rounded-3xl border p-8 ${
             plan.highlighted
               ? "border-leaf-600 bg-leaf-900 text-white shadow-xl shadow-leaf-900/20"
               : "border-soil-100 bg-white"
           }`}
         >
-          {plan.highlighted && (
+          {plan.badge && (
             <span className="absolute -top-3 right-8 rounded-full bg-sun-400 px-3 py-1 text-xs font-bold text-soil-900">
-              Most popular
+              {plan.badge}
             </span>
           )}
           <h3 className="font-display text-2xl font-semibold">{plan.name}</h3>
@@ -27,9 +29,6 @@ export function Pricing() {
               {plan.period}
             </span>
           </p>
-          {plan.id === "pro" && (
-            <p className="mt-1 text-sm text-leaf-200">That&apos;s about $3 a month.</p>
-          )}
           <ul className="mt-8 flex-1 space-y-3 text-sm">
             {plan.features.map((f) => (
               <li key={f} className="flex gap-3">
@@ -50,6 +49,7 @@ export function Pricing() {
           </a>
         </div>
       ))}
+      </div>
     </div>
   );
 }

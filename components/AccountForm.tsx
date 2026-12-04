@@ -1,5 +1,6 @@
 "use client";
 
+import { trackEvent } from "@/lib/analytics";
 import { browserSupabase } from "@/lib/supabase-browser";
 import { syncGrowth } from "@/lib/growth";
 import type { Session } from "@supabase/supabase-js";
@@ -80,6 +81,7 @@ export function AccountForm() {
       setMessage(result.error.message);
       return;
     }
+    trackEvent(creating ? "sign_up" : "login", { method: "email" });
     if (creating && !result.data.session) {
       setError(false);
       setMessage("Check your email to confirm the account, then sign in.");
@@ -89,6 +91,7 @@ export function AccountForm() {
   async function oauth(provider: "google" | "apple") {
     setBusy(true);
     setMessage(null);
+    trackEvent("oauth_login_start", { method: provider });
     const { error: oauthError } = await supabase().auth.signInWithOAuth({
       provider,
       options: { redirectTo: redirectTo() },

@@ -13,8 +13,8 @@ export default function SubscribeUnavailable() {
       <p className="text-5xl">🛠️</p>
       <h1 className="mt-4 font-display text-4xl font-semibold text-leaf-900">Payments are being connected</h1>
       <p className="mt-4 text-soil-900/75">
-        CropPlot Pro is $35.99 per year. Online checkout opens as soon as the Stripe account is
-        connected. Email us and we&apos;ll let you know.
+        CropPlot Pro is $9.99 a month or $49.99 a year. Buy it in the iOS or Android app. Website checkout
+        opens when the new Stripe account is connected through RevenueCat.
       </p>
       <a
         href={`mailto:${site.email}?subject=CropPlot%20Pro`}

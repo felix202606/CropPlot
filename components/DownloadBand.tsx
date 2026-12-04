@@ -1,23 +1,8 @@
-"use client";
-
-import { asDownloadCopy, defaultDownloadCopy, type DownloadCopy } from "@/lib/home-copy";
+import { defaultDownloadCopy } from "@/lib/home-copy";
 import { site } from "@/lib/site";
-import { browserSupabase } from "@/lib/supabase-browser";
-import { useEffect, useState } from "react";
 
 export function DownloadBand() {
-  const [copy, setCopy] = useState<DownloadCopy>(defaultDownloadCopy);
-
-  useEffect(() => {
-    browserSupabase()
-      .from("site_copy")
-      .select("data")
-      .eq("slug", "download")
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data?.data) setCopy(asDownloadCopy(data.data));
-      });
-  }, []);
+  const copy = defaultDownloadCopy;
 
   return (
     <section id="download" className="scroll-mt-20 px-5 py-20">
@@ -25,10 +10,10 @@ export function DownloadBand() {
         <h2 className="font-display text-4xl font-semibold">{copy.title}</h2>
         <p className="mx-auto mt-4 max-w-xl text-leaf-100">{copy.body}</p>
         <div className="mt-8 flex flex-wrap justify-center gap-3">
-          <span className="rounded-2xl bg-white/10 px-5 py-3 text-sm ring-1 ring-white/20">
+          <span data-store="app_store" className="rounded-2xl bg-white/10 px-5 py-3 text-sm ring-1 ring-white/20">
             App Store · Coming soon
           </span>
-          <span className="rounded-2xl bg-white/10 px-5 py-3 text-sm ring-1 ring-white/20">
+          <span data-store="google_play" className="rounded-2xl bg-white/10 px-5 py-3 text-sm ring-1 ring-white/20">
             ▶ Google Play · Coming soon
           </span>
         </div>
