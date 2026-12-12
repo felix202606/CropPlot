@@ -3,6 +3,7 @@
 import { trackEvent } from "@/lib/analytics";
 import { browserSupabase, syncProfileName } from "@/lib/supabase-browser";
 import { syncGrowth } from "@/lib/growth";
+import { readStoredWinback } from "@/lib/winback";
 import { hasProAccess } from "@/lib/subscription";
 import type { Session } from "@supabase/supabase-js";
 import { useEffect, useState, type FormEvent } from "react";
@@ -23,6 +24,11 @@ export function AccountForm() {
   const [provider, setProvider] = useState<string | null>(null);
   const [invite, setInvite] = useState<{ code: string; invited: number } | null>(null);
   const [portalBusy, setPortalBusy] = useState(false);
+  const [winback, setWinback] = useState<string | null>(null);
+
+  useEffect(() => {
+    setWinback(readStoredWinback());
+  }, [session]);
 
   useEffect(() => {
     const auth = supabase().auth;
@@ -165,6 +171,14 @@ export function AccountForm() {
         <p className="mt-4 text-sm">
           Plan: <span className="font-semibold">{plan ?? "Checking…"}</span>
         </p>
+        {winback ? (
+          <a
+            href={`/pricing/?winback=${winback}`}
+            className="mt-4 block rounded-full bg-sun-400 px-5 py-2 text-center text-sm font-semibold text-soil-900"
+          >
+            Claim Annual Pro for $39.99
+          </a>
+        ) : null}
         {invite?.code ? (
           <p className="mt-4 text-sm text-soil-900/80">
             Friend invite: https://cropplot.com/?ref={invite.code}

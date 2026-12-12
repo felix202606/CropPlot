@@ -1,10 +1,9 @@
+import type { LifecycleContext } from "../../lib/email/lifecycle-router";
 import { blocksCrossProviderDowngrade, hasProAccess, isoFromUnixSeconds } from "../../lib/subscription";
 import type { Env } from "./env";
 import { mirrorSubscription, sbGet, sbPatch } from "./crm";
 import { stripeGet } from "./stripe";
 import { profileIdByEmail } from "./supabase";
-
-const encoder = new TextEncoder();
 
 export const STRIPE_RATE = 35;
 export const APP_RATE = 25;
@@ -28,32 +27,31 @@ export type PaidStatus = "free" | "trialing" | "active" | "canceled" | "expired"
 export type PlanInterval = "monthly" | "annual";
 export type PaymentProvider = "apple" | "google" | "stripe";
 
-function hex(bytes: ArrayBuffer) {
-  return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function safeEqual(a: string, b: string) {
-  if (a.length !== b.length) return false;
-  let mismatch = 0;
-  for (let i = 0; i < a.length; i++) mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return mismatch === 0;
-}
+const WINBACK_TOKEN = /^[a-f0-9]{64}$/;
 
 export function agentCode(value: string | null | undefined) {
   const clean = (value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16);
   return clean.length >= 3 ? clean : null;
 }
 
-// Win-back token is `${userId}.${expUnix}.${hmac}`. The HMAC is SHA-256 of
-// `${userId}.${expUnix}` using WINBACK_TOKEN_SECRET, or the Stripe webhook secret.
-export async function winbackValid(token: string, userId: string, secret: string) {
-  const [id, exp, sig] = token.split(".");
-  if (!id || !exp || !sig || id !== userId) return false;
-  const expires = Number(exp);
-  if (!Number.isFinite(expires) || expires * 1000 < Date.now()) return false;
-  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const mac = await crypto.subtle.sign("HMAC", key, encoder.encode(`${id}.${exp}`));
-  return safeEqual(hex(mac), sig);
+// True when this member still has an unexpired win-back token from the cancel email.
+export async function winbackOfferActive(env: Env, userId: string, token: string) {
+  if (!WINBACK_TOKEN.test(token)) return false;
+  if (!configured(env)) throw new Error("Supabase is not configured");
+  const now = new Date().toISOString();
+  const filter = `id=eq.${userId}&winback_token=eq.${token}&winback_token_expires_at=gt.${encodeURIComponent(now)}&select=id&limit=1`;
+  const res = await fetch(`${env.SUPABASE_URL}/rest/v1/profiles?${filter}`, { headers: headers(env) });
+  if (!res.ok) throw new Error(`Win-back lookup failed: ${await res.text()}`);
+  const rows = (await res.json()) as { id: string }[];
+  return rows.length > 0;
+}
+
+export async function clearWinbackToken(env: Env, userId: string, token: string) {
+  if (!WINBACK_TOKEN.test(token)) return;
+  await sbPatch(env, "profiles", `id=eq.${userId}&winback_token=eq.${token}`, {
+    winback_token: null,
+    winback_token_expires_at: null,
+  });
 }
 
 // Returns false when this event was already stored. A later failure deletes the
@@ -100,7 +98,8 @@ export async function profileBilling(env: Env, userId: string) {
   return rows[0] ?? null;
 }
 
-// Returns false when a downgrade from the other store was ignored.
+// Returns null when a downgrade from the other store was ignored.
+// The webhook routes pass the result to routeLifecycleEmail.
 export async function writeProfileSubscription(
   env: Env,
   userId: string,
@@ -111,9 +110,10 @@ export async function writeProfileSubscription(
     current_period_end?: string | null;
     stripe_customer_id?: string | null;
   },
-) {
+): Promise<LifecycleContext | null> {
+  const current = await profileBilling(env, userId);
   if (
-    blocksCrossProviderDowngrade(await profileBilling(env, userId), {
+    blocksCrossProviderDowngrade(current, {
       subscription_status: patch.subscription_status,
       payment_provider: patch.payment_provider,
     })
@@ -127,7 +127,7 @@ export async function writeProfileSubscription(
         incoming_period_end: patch.current_period_end ?? null,
       }),
     );
-    return false;
+    return null;
   }
 
   const body: Record<string, string | null> = { subscription_status: patch.subscription_status };
@@ -136,8 +136,30 @@ export async function writeProfileSubscription(
   if (patch.current_period_end !== undefined) body.current_period_end = patch.current_period_end;
   if (patch.stripe_customer_id) body.stripe_customer_id = patch.stripe_customer_id;
   await sbPatch(env, "profiles", `id=eq.${userId}`, body);
-  // TODO: Trigger lifecycle email
-  return true;
+  if (patch.subscription_status === "active" && current?.subscription_status !== "active") {
+    try {
+      await sbPatch(env, "profiles", `id=eq.${userId}`, {
+        winback_token: null,
+        winback_token_expires_at: null,
+      });
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          msg: "winback token clear failed",
+          user_id: userId,
+          error: error instanceof Error ? error.message : "unknown",
+        }),
+      );
+    }
+  }
+  return {
+    userId,
+    email: await profileEmail(env, userId),
+    oldStatus: current?.subscription_status ?? null,
+    newStatus: patch.subscription_status,
+    provider: patch.payment_provider ?? current?.payment_provider ?? null,
+    planInterval: patch.plan_interval ?? null,
+  };
 }
 
 export async function activeAgent(env: Env, code: string | null) {
@@ -248,14 +270,16 @@ export async function syncStripeSubscription(
   const status = stripeLifecycle(sub);
   const periodEnd = stripePeriodEnd(sub);
   await rememberReferral(env, userId, meta.referred_by_code ?? null);
-  const applied = await writeProfileSubscription(env, userId, {
+  const lifecycle = await writeProfileSubscription(env, userId, {
     subscription_status: status,
     plan_interval: stripeInterval(sub),
     payment_provider: "stripe",
     current_period_end: periodEnd,
     stripe_customer_id: customerId,
   });
-  if (!applied) return null;
+  if (!lifecycle) return null;
+  if (email) lifecycle.email = email;
+  if (sub.status === "past_due" || sub.status === "unpaid") lifecycle.notice = "billing_issue";
 
   if (email) {
     const price = sub.items?.data?.[0]?.price;
@@ -270,5 +294,5 @@ export async function syncStripeSubscription(
       current_period_end: periodEnd,
     });
   }
-  return userId;
+  return { userId, lifecycle };
 }

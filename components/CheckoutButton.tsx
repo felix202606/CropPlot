@@ -2,7 +2,8 @@
 
 import { readStoredReferral } from "@/lib/growth";
 import { browserSupabase } from "@/lib/supabase-browser";
-import { useState } from "react";
+import { readStoredWinback } from "@/lib/winback";
+import { useEffect, useState } from "react";
 
 export function CheckoutButton({
   interval,
@@ -13,11 +14,17 @@ export function CheckoutButton({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [winback, setWinback] = useState(false);
+
+  useEffect(() => {
+    setWinback(interval === "annual" && Boolean(readStoredWinback()));
+  }, [interval]);
 
   async function start() {
     setError(null);
     const { data } = await browserSupabase().auth.getSession();
     if (!data.session) {
+      readStoredWinback();
       window.location.href = "/account/";
       return;
     }
@@ -33,6 +40,7 @@ export function CheckoutButton({
         userId: data.session.user.id,
         userEmail: data.session.user.email,
         referralCode: readStoredReferral(),
+        winbackToken: interval === "annual" ? readStoredWinback() : null,
         locale: navigator.language,
       }),
     });
@@ -57,7 +65,7 @@ export function CheckoutButton({
             : "border-leaf-600 text-leaf-700 hover:bg-leaf-50"
         }`}
       >
-        {busy ? "Opening checkout…" : "Subscribe on the web"}
+        {busy ? "Opening checkout…" : winback ? "Get Annual Pro for $39.99" : "Subscribe on the web"}
       </button>
       {error ? (
         <p className={`mt-2 text-center text-xs ${highlighted ? "text-leaf-100" : "text-red-700"}`}>{error}</p>

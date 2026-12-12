@@ -1,9 +1,11 @@
 import { CheckoutButton } from "@/components/CheckoutButton";
+import { WinbackOffer } from "@/components/WinbackOffer";
 import { plans } from "@/lib/site";
 
 export function Pricing() {
   return (
     <div>
+      <WinbackOffer />
       <div className="mx-auto grid max-w-5xl gap-6 md:grid-cols-3">
       {plans.map((plan) => (
         <div

@@ -1,5 +1,7 @@
+import { routeLifecycleEmail, type LifecycleContext } from "../../../lib/email/lifecycle-router";
 import {
   claimWebhookEvent,
+  clearWinbackToken,
   loadStripeSubscription,
   recordPayout,
   releaseWebhookEvent,
@@ -61,6 +63,23 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   }
 }
 
+async function triggerLifecycleEmail(env: Env, lifecycle: LifecycleContext | null) {
+  if (!lifecycle) return;
+  try {
+    await routeLifecycleEmail({ env, ...lifecycle });
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        msg: "lifecycle email failed",
+        user_id: lifecycle.userId,
+        status: lifecycle.newStatus,
+        notice: lifecycle.notice ?? null,
+        error: error instanceof Error ? error.message : "unknown",
+      }),
+    );
+  }
+}
+
 async function handle(env: Env, event: StripeEvent) {
   const object = event.data.object;
   const secret = env.STRIPE_SECRET_KEY as string;
@@ -73,7 +92,22 @@ async function handle(env: Env, event: StripeEvent) {
     const subscriptionId = object.subscription as string | undefined;
     if (object.payment_status !== "unpaid" && subscriptionId) {
       const subscription = await loadStripeSubscription(secret, subscriptionId);
-      await syncStripeSubscription(env, subscription, { email, userId });
+      const synced = await syncStripeSubscription(env, subscription, { email, userId });
+      await triggerLifecycleEmail(env, synced?.lifecycle ?? null);
+      const winbackToken = sessionWinbackToken(object);
+      if (synced?.userId && winbackToken) {
+        try {
+          await clearWinbackToken(env, synced.userId, winbackToken);
+        } catch (error) {
+          console.error(
+            JSON.stringify({
+              msg: "winback token clear failed",
+              user_id: synced.userId,
+              error: error instanceof Error ? error.message : "unknown",
+            }),
+          );
+        }
+      }
     }
     return;
   }
@@ -83,7 +117,9 @@ async function handle(env: Env, event: StripeEvent) {
     if (!subscriptionId) return;
     const email = object.customer_email as string | undefined;
     const subscription = await loadStripeSubscription(secret, subscriptionId);
-    const userId = await syncStripeSubscription(env, subscription, { email, userId: metadataUser(object) });
+    const synced = await syncStripeSubscription(env, subscription, { email, userId: metadataUser(object) });
+    await triggerLifecycleEmail(env, synced?.lifecycle ?? null);
+    const userId = synced?.userId;
     const paid = typeof object.amount_paid === "number" ? object.amount_paid : 0;
     const invoiceId = typeof object.id === "string" ? object.id : event.id;
     if (userId && paid > 0 && invoiceId) {
@@ -99,18 +135,20 @@ async function handle(env: Env, event: StripeEvent) {
   }
 
   if (event.type === "customer.subscription.updated") {
-    await syncStripeSubscription(env, object as unknown as StripeSubscription);
+    const synced = await syncStripeSubscription(env, object as unknown as StripeSubscription);
+    await triggerLifecycleEmail(env, synced?.lifecycle ?? null);
     return;
   }
 
   if (event.type === "customer.subscription.deleted") {
     const subscription = object as unknown as StripeSubscription;
-    await syncStripeSubscription(env, {
+    const synced = await syncStripeSubscription(env, {
       ...subscription,
       status: "canceled",
       cancel_at_period_end: false,
       current_period_end: 1,
     });
+    await triggerLifecycleEmail(env, synced?.lifecycle ?? null);
     return;
   }
 
@@ -122,13 +160,19 @@ async function handle(env: Env, event: StripeEvent) {
     const email = await emailForCustomer(env, customerId);
     const userId = email ? await profileIdByEmail(env, email) : null;
     if (userId) {
-      const applied = await writeProfileSubscription(env, userId, {
+      const lifecycle = await writeProfileSubscription(env, userId, {
         subscription_status: "expired",
         payment_provider: "stripe",
       });
-      if (applied) await refundAffiliateCommission(env, userId);
+      await triggerLifecycleEmail(env, lifecycle);
+      if (lifecycle) await refundAffiliateCommission(env, userId);
     }
   }
+}
+
+function sessionWinbackToken(object: Record<string, unknown>) {
+  const metadata = object.metadata as { winback_token?: string } | null | undefined;
+  return typeof metadata?.winback_token === "string" ? metadata.winback_token : null;
 }
 
 function metadataUser(object: Record<string, unknown>) {

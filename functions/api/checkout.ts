@@ -1,4 +1,4 @@
-import { activeAgent, agentCode, rememberReferral, winbackValid } from "../lib/billing";
+import { activeAgent, agentCode, rememberReferral, winbackOfferActive } from "../lib/billing";
 import { sbGet } from "../lib/crm";
 import type { Env } from "../lib/env";
 import { stripeLocale } from "../lib/locale";
@@ -90,11 +90,15 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     }
   }
   let coupon: string | null = null;
+  let winbackToken: string | null = null;
   if (interval === "annual" && body?.winbackToken) {
-    const secret = env.WINBACK_TOKEN_SECRET || env.STRIPE_WEBHOOK_SECRET;
-    if (!secret || !(await winbackValid(body.winbackToken, user.id, secret))) {
-      return Response.json({ error: "Win-back offer is not valid" }, { status: 400 });
+    try {
+      const valid = await winbackOfferActive(env, user.id, body.winbackToken);
+      if (!valid) return Response.json({ error: "Win-back offer is not valid" }, { status: 400 });
+    } catch (error) {
+      return Response.json({ error: error instanceof Error ? error.message : "Win-back lookup failed" }, { status: 502 });
     }
+    winbackToken = body.winbackToken;
     coupon = env.STRIPE_COUPON_WINBACK || "WINBACK_20_OFF";
   } else if (interval === "annual" && agentActive) {
     coupon = env.STRIPE_COUPON_AGENT || "AGENT_10_OFF";
@@ -131,6 +135,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     params.set("subscription_data[metadata][referred_by_code]", referral);
   }
   if (coupon) params.set("discounts[0][coupon]", coupon);
+  if (winbackToken) params.set("metadata[winback_token]", winbackToken);
 
   const success = `${encodeURIComponent(`${origin}/subscribe/success/?session_id=`)}{CHECKOUT_SESSION_ID}`;
   try {

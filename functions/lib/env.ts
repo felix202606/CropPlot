@@ -14,6 +14,8 @@ export interface Env {
   STRIPE_COUPON_WINBACK?: string;
   STRIPE_COUPON_AGENT?: string;
   WINBACK_TOKEN_SECRET?: string;
+  // Resend transactional mail from receipts@cropplot.com.
+  RESEND_API_KEY?: string;
   SUPABASE_URL?: string;
   SUPABASE_ANON_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;

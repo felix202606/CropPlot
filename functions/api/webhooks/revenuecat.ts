@@ -1,3 +1,4 @@
+import { routeLifecycleEmail, type LifecycleContext } from "../../../lib/email/lifecycle-router";
 import {
   APP_RATE,
   agentCode,
@@ -105,6 +106,22 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   }
 }
 
+async function triggerLifecycleEmail(env: Env, lifecycle: LifecycleContext, notice?: "billing_issue") {
+  try {
+    await routeLifecycleEmail({ env, ...lifecycle, notice });
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        msg: "lifecycle email failed",
+        user_id: lifecycle.userId,
+        status: lifecycle.newStatus,
+        notice: notice ?? null,
+        error: error instanceof Error ? error.message : "unknown",
+      }),
+    );
+  }
+}
+
 async function handle(env: Env, event: RevenueCatEvent) {
   const rawUser = event.app_user_id || event.original_app_user_id || "";
   const emailAttr = event.subscriber_attributes?.["$email"]?.value;
@@ -120,15 +137,17 @@ async function handle(env: Env, event: RevenueCatEvent) {
   const status = statusFor(event);
   const end = periodEnd(event);
   const store = provider(event.store);
-  const applied = await writeProfileSubscription(env, userId, {
+  const lifecycle = await writeProfileSubscription(env, userId, {
     subscription_status: status,
     plan_interval: interval(event.product_id),
     payment_provider: store,
     current_period_end: end,
   });
-  if (!applied) return;
+  if (!lifecycle) return;
+  if (emailAttr) lifecycle.email = emailAttr;
+  await triggerLifecycleEmail(env, lifecycle, event.type === "BILLING_ISSUE" ? "billing_issue" : undefined);
 
-  const email = emailAttr ?? null;
+  const email = lifecycle.email;
   if (email) {
     await mirrorSubscription(env, {
       email,
