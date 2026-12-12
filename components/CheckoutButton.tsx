@@ -33,6 +33,7 @@ export function CheckoutButton({
         userId: data.session.user.id,
         userEmail: data.session.user.email,
         referralCode: readStoredReferral(),
+        locale: navigator.language,
       }),
     });
     const payload = (await response.json().catch(() => null)) as { url?: string; error?: string } | null;

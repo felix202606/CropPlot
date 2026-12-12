@@ -20,7 +20,9 @@ export function AccountForm() {
   const [error, setError] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [plan, setPlan] = useState<"Free" | "Pro" | null>(null);
+  const [provider, setProvider] = useState<string | null>(null);
   const [invite, setInvite] = useState<{ code: string; invited: number } | null>(null);
+  const [portalBusy, setPortalBusy] = useState(false);
 
   useEffect(() => {
     const auth = supabase().auth;
@@ -33,19 +35,21 @@ export function AccountForm() {
     const address = session?.user.email;
     if (!address) {
       setPlan(null);
+      setProvider(null);
       return;
     }
     let cancelled = false;
     const userId = session.user.id;
     supabase()
       .from("profiles")
-      .select("subscription_status,current_period_end")
+      .select("subscription_status,current_period_end,payment_provider")
       .eq("id", userId)
       .maybeSingle()
       .then(async ({ data, error: profileError }) => {
         if (cancelled) return;
         if (!profileError && data) {
           setPlan(hasProAccess(data.subscription_status, data.current_period_end) ? "Pro" : "Free");
+          setProvider(data.payment_provider ?? null);
           return;
         }
         const fallback = await supabase().from("subscriptions").select("status").eq("email", address).limit(1);
@@ -61,6 +65,28 @@ export function AccountForm() {
       cancelled = true;
     };
   }, [session]);
+
+  async function openPortal() {
+    if (!session) return;
+    setPortalBusy(true);
+    setMessage(null);
+    const response = await fetch("/api/billing-portal/", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ locale: navigator.language }),
+    });
+    const payload = (await response.json().catch(() => null)) as { url?: string; error?: string } | null;
+    if (!response.ok || !payload?.url) {
+      setPortalBusy(false);
+      setError(true);
+      setMessage(payload?.error ?? "Billing portal is not available yet.");
+      return;
+    }
+    window.location.href = payload.url;
+  }
 
   function redirectTo() {
     return `${window.location.origin}/account/`;
@@ -145,9 +171,24 @@ export function AccountForm() {
             <span className="mt-1 block text-soil-900/60">{invite.invited} friends joined</span>
           </p>
         ) : null}
+        {provider === "apple" || provider === "google" ? (
+          <p className="mt-4 text-sm text-soil-900/70">
+            This Pro plan is billed by {provider === "apple" ? "the App Store" : "Google Play"}. Manage it in that store.
+          </p>
+        ) : (
+          <button
+            type="button"
+            disabled={portalBusy}
+            className="mt-6 rounded-full bg-leaf-600 px-5 py-2 text-sm font-semibold text-white hover:bg-leaf-700 disabled:opacity-60"
+            onClick={() => void openPortal()}
+          >
+            {portalBusy ? "Opening billing…" : "Manage billing"}
+          </button>
+        )}
+        {message ? <p className={`mt-3 text-sm ${error ? "text-red-700" : "text-leaf-700"}`}>{message}</p> : null}
         <button
           type="button"
-          className="mt-6 rounded-full bg-soil-900 px-5 py-2 text-sm font-semibold text-white"
+          className="mt-4 rounded-full bg-soil-900 px-5 py-2 text-sm font-semibold text-white"
           onClick={() => supabase().auth.signOut()}
         >
           Sign out

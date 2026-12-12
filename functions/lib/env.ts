@@ -10,6 +10,7 @@ export interface Env {
   STRIPE_PRICE_ID?: string;
   STRIPE_PRICE_MONTHLY?: string;
   STRIPE_PRICE_ANNUAL?: string;
+  STRIPE_PORTAL_CONFIGURATION?: string;
   STRIPE_COUPON_WINBACK?: string;
   STRIPE_COUPON_AGENT?: string;
   WINBACK_TOKEN_SECRET?: string;

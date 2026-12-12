@@ -1,7 +1,12 @@
 import { activeAgent, agentCode, rememberReferral, winbackValid } from "../lib/billing";
+import { sbGet } from "../lib/crm";
 import type { Env } from "../lib/env";
+import { stripeLocale } from "../lib/locale";
 import { stripeForm } from "../lib/stripe";
-import { userFromAccessToken } from "../lib/supabase";
+import { subscriptionCustomerByEmail, userFromAccessToken } from "../lib/supabase";
+
+const PRICE_MONTHLY = "price_1UlLqvFmNUEGtKZAFXEYQMf2";
+const PRICE_ANNUAL = "price_1UlLkBFmNUEGtKZA9DjbcDUE";
 
 // Stable label so Checkout sessions can be compared in the Stripe Dashboard.
 const INTEGRATION_ID = "cropplot_pro_mnvqplrx";
@@ -10,7 +15,8 @@ export async function onRequestGet(context: { request: Request; env: Env }) {
   const origin = new URL(context.request.url).origin;
   const { env } = context;
 
-  if (!env.STRIPE_SECRET_KEY || !env.STRIPE_PRICE_ID) {
+  const priceId = env.STRIPE_PRICE_ANNUAL || env.STRIPE_PRICE_ID || PRICE_ANNUAL;
+  if (!env.STRIPE_SECRET_KEY || !priceId) {
     return Response.redirect(`${origin}/subscribe/unavailable/`, 302);
   }
 
@@ -18,11 +24,12 @@ export async function onRequestGet(context: { request: Request; env: Env }) {
     mode: "subscription",
     cancel_url: `${origin}/pricing/`,
     allow_promotion_codes: "true",
-    "line_items[0][price]": env.STRIPE_PRICE_ID,
+    "line_items[0][price]": priceId,
     "line_items[0][quantity]": "1",
     integration_identifier: INTEGRATION_ID,
     "subscription_data[billing_mode][type]": "flexible",
     "subscription_data[metadata][product]": "cropplot_pro",
+    locale: stripeLocale(context.request.headers.get("Accept-Language")),
   });
 
   // Stripe replaces this token only when the braces are not percent-encoded.
@@ -45,6 +52,7 @@ type CheckoutBody = {
   userEmail?: string;
   winbackToken?: string;
   referralCode?: string;
+  locale?: string;
 };
 
 export async function onRequestPost(context: { request: Request; env: Env }) {
@@ -63,8 +71,8 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     return Response.json({ error: "User does not match the session" }, { status: 403 });
   }
 
-  const annual = env.STRIPE_PRICE_ANNUAL || env.STRIPE_PRICE_ID;
-  const monthly = env.STRIPE_PRICE_MONTHLY;
+  const annual = env.STRIPE_PRICE_ANNUAL || PRICE_ANNUAL;
+  const monthly = env.STRIPE_PRICE_MONTHLY || PRICE_MONTHLY;
   const priceId = resolvePrice(body, monthly, annual);
   if (!priceId) return Response.json({ error: "Unknown price" }, { status: 400 });
   const interval = priceId === monthly ? "monthly" : "annual";
@@ -97,9 +105,15 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   const email = user.email || body?.userEmail;
   if (!email) return Response.json({ error: "Account has no email" }, { status: 400 });
 
+  const savedCustomer = await sbGet<{ stripe_customer_id: string | null }>(
+    env,
+    `profiles?id=eq.${user.id}&select=stripe_customer_id&limit=1`,
+  );
+  const customerId = savedCustomer[0]?.stripe_customer_id || (await subscriptionCustomerByEmail(env, email));
+  const locale = stripeLocale(body?.locale || request.headers.get("Accept-Language"));
+
   const params = new URLSearchParams({
     mode: "subscription",
-    customer_email: email,
     client_reference_id: user.id,
     cancel_url: `${origin}/pricing/`,
     "line_items[0][price]": priceId,
@@ -108,7 +122,10 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     "subscription_data[metadata][supabase_user_id]": user.id,
     "subscription_data[metadata][product]": "cropplot_pro",
     "subscription_data[billing_mode][type]": "flexible",
+    locale,
   });
+  if (customerId) params.set("customer", customerId);
+  else params.set("customer_email", email);
   if (agentActive && referral) {
     params.set("metadata[referred_by_code]", referral);
     params.set("subscription_data[metadata][referred_by_code]", referral);
