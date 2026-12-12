@@ -51,14 +51,22 @@ export function readStoredReferral() {
   return cleanReferral(localStorage.getItem("cp_ref")) ?? cleanReferral(readTouch()?.code ?? null) ?? cleanReferral(cookieValue("cp_ref")) ?? cleanReferral(params.get("ref"));
 }
 
+export function affiliateLink(code: string) {
+  return `https://cropplot.com/r/${code}`;
+}
+
 export function rememberVisit() {
   const params = new URLSearchParams(window.location.search);
+  const code =
+    cleanReferral(params.get("ref")) ??
+    cleanReferral(cookieValue("cp_ref")) ??
+    cleanReferral(localStorage.getItem("cp_ref"));
   const incoming: FirstTouch = {
     source: params.get("utm_source"),
     medium: params.get("utm_medium"),
     campaign: params.get("utm_campaign"),
     content: params.get("utm_content"),
-    code: params.get("ref"),
+    code,
     referrer: document.referrer || null,
     landing_path: `${window.location.pathname}${window.location.search}`,
   };

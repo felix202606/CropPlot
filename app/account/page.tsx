@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AccountForm } from "@/components/AccountForm";
+import { AffiliateDesk } from "@/components/AffiliateDesk";
 
 export const metadata: Metadata = {
   title: "Account",
@@ -17,6 +18,7 @@ export default function AccountPage() {
         account when you enter the code. Use the same email in the app so Pro can unlock.
       </p>
       <AccountForm />
+      <AffiliateDesk />
     </section>
   );
 }

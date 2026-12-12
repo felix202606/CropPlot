@@ -48,13 +48,18 @@ Future<void> attachStoredReferral() async {
   } catch (_) {}
 }
 
-/// https://cropplot.com/?ref=code and cropplot://r/code
+/// https://cropplot.com/r/code, cropplot://r/code, and the older ?ref= links.
 String? referralCodeFromUri(Uri uri) {
   final fromQuery = _clean(uri.queryParameters['ref']);
   if (fromQuery != null) return fromQuery;
-  if (uri.scheme == 'cropplot' && uri.host == 'r') {
-    final segment = uri.pathSegments.isEmpty ? uri.path.replaceFirst('/', '') : uri.pathSegments.first;
+  final host = uri.host.toLowerCase();
+  final segments = uri.pathSegments.where((part) => part.isNotEmpty).toList();
+  if (uri.scheme == 'cropplot' && host == 'r') {
+    final segment = segments.isEmpty ? uri.path.replaceFirst('/', '') : segments.first;
     return _clean(segment);
+  }
+  if ((host == 'cropplot.com' || host == 'www.cropplot.com') && segments.length >= 2 && segments.first == 'r') {
+    return _clean(segments[1]);
   }
   return null;
 }

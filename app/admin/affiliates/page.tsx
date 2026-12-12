@@ -6,16 +6,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { money, type AffiliateBalance, type AffiliateRow } from "@/lib/admin";
-import { site } from "@/lib/site";
+import { affiliateLink } from "@/lib/growth";
 import { browserSupabase } from "@/lib/supabase-browser";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 const webCoupon = "AGENT_10_OFF";
 
-function slugFromName(name: string) {
-  const base = name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 10) || "aff";
-  const suffix = Math.random().toString(36).slice(2, 6);
-  return `${base}${suffix}`.slice(0, 16);
+function cleanCode(value: string) {
+  const clean = value.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16);
+  return clean.length >= 3 ? clean : null;
 }
 
 export default function AffiliatesPage() {
@@ -62,10 +61,15 @@ export default function AffiliatesPage() {
     event.preventDefault();
     setBusy(true);
     setError(null);
-    const promo = (code.trim() || slugFromName(name)).toLowerCase();
+    const promo = cleanCode(code);
+    if (!promo) {
+      setBusy(false);
+      setError("Link code needs 3 to 16 letters or numbers.");
+      return;
+    }
     const { error } = await browserSupabase().from("agents").insert({
       name: name.trim(),
-      email: email.trim() || null,
+      email: email.trim(),
       code: promo,
       commission_percent: Number(commission),
       paypal_email: paypal.trim() || null,
@@ -121,11 +125,14 @@ export default function AffiliatesPage() {
         </div>
         <div>
           <Label>Email</Label>
-          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         </div>
         <div>
-          <Label>Promo code (optional)</Label>
-          <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="auto" />
+          <Label>Link code</Label>
+          <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="cropplot" required />
+          <span className="mt-1 block text-xs text-soil-900/50">
+            {cleanCode(code) ? affiliateLink(cleanCode(code) as string) : "3–16 letters or numbers"}
+          </span>
         </div>
         <div>
           <Label>Commission %</Label>
@@ -148,8 +155,8 @@ export default function AffiliatesPage() {
           <Input value={paypal} onChange={(e) => setPaypal(e.target.value)} placeholder="paypal@ or account" />
         </div>
         <div className="md:col-span-3 text-sm text-soil-900/70">
-          Web annual checkout from this link uses {webCoupon} (9折). App purchases stay full price. The same code is
-          stored for both.
+          One link for web and app. Web annual checkout uses {webCoupon} (10% off). App purchases stay full price.
+          The affiliate signs in with this email to see the desk.
         </div>
         <div className="md:col-span-3">
           <Button type="submit" disabled={busy}>
@@ -180,10 +187,8 @@ export default function AffiliatesPage() {
                 <TD className="whitespace-normal font-medium text-soil-900">
                   {agent.name}
                   {agent.status === "paused" ? <Badge tone="gray" className="ml-2">paused</Badge> : null}
-                  <span className="mt-0.5 block max-w-xs truncate text-xs text-soil-900/50">
-                    Web {site.url}/?ref={agent.code}
-                  </span>
-                  <span className="block max-w-xs truncate text-xs text-soil-900/50">App cropplot://r/{agent.code}</span>
+                  <span className="mt-0.5 block max-w-xs truncate text-xs text-soil-900/50">{affiliateLink(agent.code)}</span>
+                  <CodeEditor agent={agent} onSaved={load} onError={setError} />
                 </TD>
                 <TD>
                   <Badge tone="green">{agent.code}</Badge>
@@ -217,5 +222,38 @@ export default function AffiliatesPage() {
         </TBody>
       </Table>
     </div>
+  );
+}
+
+function CodeEditor({
+  agent,
+  onSaved,
+  onError,
+}: {
+  agent: AffiliateRow;
+  onSaved: () => void;
+  onError: (message: string) => void;
+}) {
+  const [value, setValue] = useState(agent.code);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setValue(agent.code), [agent.code]);
+  const next = cleanCode(value);
+
+  async function save() {
+    if (!next || next === agent.code) return;
+    setBusy(true);
+    const { error } = await browserSupabase().from("agents").update({ code: next }).eq("id", agent.id);
+    setBusy(false);
+    if (error) return onError(error.message);
+    onSaved();
+  }
+
+  return (
+    <span className="mt-1 flex max-w-xs items-center gap-2">
+      <Input value={value} onChange={(event) => setValue(event.target.value)} className="h-8 text-xs" />
+      <Button type="button" size="sm" variant="secondary" disabled={busy || !next || next === agent.code} onClick={() => void save()}>
+        Save
+      </Button>
+    </span>
   );
 }
