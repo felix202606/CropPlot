@@ -10,6 +10,8 @@ import { site } from "@/lib/site";
 import { browserSupabase } from "@/lib/supabase-browser";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
+const webCoupon = "AGENT_10_OFF";
+
 function slugFromName(name: string) {
   const base = name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 10) || "aff";
   const suffix = Math.random().toString(36).slice(2, 6);
@@ -29,17 +31,21 @@ export default function AffiliatesPage() {
   const [commission, setCommission] = useState("30");
   const [paypal, setPaypal] = useState("");
   const [payoutMethod, setPayoutMethod] = useState<"paypal" | "bank" | "other">("paypal");
-  const [coupon, setCoupon] = useState("");
 
   const load = useCallback(async () => {
     const client = browserSupabase();
-    const [{ data: rows }, { data: bals }] = await Promise.all([
+    const [{ data: rows, error: rowError }, { data: bals, error: balanceError }] = await Promise.all([
       client
         .from("agents")
         .select("id,name,email,code,status,commission_percent,paypal_email,payout_method,stripe_coupon_id,note,created_at")
         .order("created_at"),
       client.from("affiliate_balances").select("agent_id,name,code,commission_percent,paypal_email,earned_cents,paid_cents,due_cents"),
     ]);
+    if (rowError) {
+      setError(rowError.message);
+      return;
+    }
+    setError(balanceError?.message ?? null);
     setAgents((rows ?? []) as AffiliateRow[]);
     const map: Record<string, AffiliateBalance> = {};
     for (const b of (bals ?? []) as AffiliateBalance[]) map[b.agent_id] = b;
@@ -64,7 +70,7 @@ export default function AffiliatesPage() {
       commission_percent: Number(commission),
       paypal_email: paypal.trim() || null,
       payout_method: payoutMethod,
-      stripe_coupon_id: coupon.trim() || null,
+      stripe_coupon_id: webCoupon,
       status: "active",
     });
     setBusy(false);
@@ -74,7 +80,6 @@ export default function AffiliatesPage() {
     setEmail("");
     setCode("");
     setPaypal("");
-    setCoupon("");
     setPayoutMethod("paypal");
     setCommission("30");
     load();
@@ -142,9 +147,9 @@ export default function AffiliatesPage() {
           <Label>Payout account</Label>
           <Input value={paypal} onChange={(e) => setPaypal(e.target.value)} placeholder="paypal@ or account" />
         </div>
-        <div>
-          <Label>Stripe coupon</Label>
-          <Input value={coupon} onChange={(e) => setCoupon(e.target.value)} placeholder="optional" />
+        <div className="md:col-span-3 text-sm text-soil-900/70">
+          Web annual checkout from this link uses {webCoupon} (9折). App purchases stay full price. The same code is
+          stored for both.
         </div>
         <div className="md:col-span-3">
           <Button type="submit" disabled={busy}>
@@ -176,8 +181,9 @@ export default function AffiliatesPage() {
                   {agent.name}
                   {agent.status === "paused" ? <Badge tone="gray" className="ml-2">paused</Badge> : null}
                   <span className="mt-0.5 block max-w-xs truncate text-xs text-soil-900/50">
-                    {site.url}/?ref={agent.code}
+                    Web {site.url}/?ref={agent.code}
                   </span>
+                  <span className="block max-w-xs truncate text-xs text-soil-900/50">App cropplot://r/{agent.code}</span>
                 </TD>
                 <TD>
                   <Badge tone="green">{agent.code}</Badge>

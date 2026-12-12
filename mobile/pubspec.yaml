@@ -45,6 +45,8 @@ dependencies:
   firebase_in_app_messaging: ^0.9.0+4
   purchases_flutter: ^12.1.0
   purchases_ui_flutter: ^12.1.0
+  app_links: ^7.0.0
+  shared_preferences: ^2.5.3
 
 dev_dependencies:
   flutter_test:

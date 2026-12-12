@@ -12,8 +12,8 @@ class AuthPage extends StatefulWidget {
 
 class _AuthPageState extends State<AuthPage> {
   final _email = TextEditingController();
-  final _password = TextEditingController();
-  var _creating = false;
+  final _code = TextEditingController();
+  var _codeSent = false;
   var _busy = false;
   var _messageIsError = true;
   String? _message;
@@ -21,17 +21,16 @@ class _AuthPageState extends State<AuthPage> {
   @override
   void dispose() {
     _email.dispose();
-    _password.dispose();
+    _code.dispose();
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _sendCode() async {
     final email = _email.text.trim();
-    final password = _password.text;
-    if (email.isEmpty || password.length < 6) {
+    if (!email.contains('@')) {
       setState(() {
         _messageIsError = true;
-        _message = 'Use an email and a password of at least 6 characters.';
+        _message = 'Enter the email address you want to use.';
       });
       return;
     }
@@ -40,21 +39,49 @@ class _AuthPageState extends State<AuthPage> {
       _message = null;
     });
     try {
-      if (_creating) {
-        final response = await backend.auth.signUp(
-          email: email,
-          password: password,
-          emailRedirectTo: authRedirect,
-        );
-        if (response.session == null && mounted) {
-          setState(() {
-            _messageIsError = false;
-            _message = 'Check your email to confirm the account, then sign in.';
-          });
-        }
-      } else {
-        await backend.auth.signInWithPassword(email: email, password: password);
+      await backend.auth.signInWithOtp(email: email, shouldCreateUser: true);
+      if (mounted) {
+        setState(() {
+          _codeSent = true;
+          _messageIsError = false;
+          _message = 'We sent a 6-digit code to that email.';
+        });
       }
+    } on AuthException catch (error) {
+      if (mounted) {
+        setState(() {
+          _messageIsError = true;
+          _message = error.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _messageIsError = true;
+          _message = 'Could not reach CropPlot. Try again.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _verify() async {
+    final email = _email.text.trim();
+    final token = _code.text.trim();
+    if (token.length != 6) {
+      setState(() {
+        _messageIsError = true;
+        _message = 'Enter the 6-digit code from the email.';
+      });
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      await backend.auth.verifyOTP(email: email, token: token, type: OtpType.email);
     } on AuthException catch (error) {
       if (mounted) {
         setState(() {
@@ -126,10 +153,10 @@ class _AuthPageState extends State<AuthPage> {
             const SizedBox(height: 36),
             Image.asset('assets/logo.png', height: 72),
             const SizedBox(height: 16),
-            Text(
-              _creating ? 'Create your yard' : 'Welcome back',
+            const Text(
+              'Welcome back',
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Color(0xFF1F2A22)),
+              style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Color(0xFF1F2A22)),
             ),
             const SizedBox(height: 8),
             const Text(
@@ -161,18 +188,21 @@ class _AuthPageState extends State<AuthPage> {
             const SizedBox(height: 12),
             TextField(
               controller: _email,
+              readOnly: _codeSent,
               keyboardType: TextInputType.emailAddress,
               autofillHints: const [AutofillHints.email],
               decoration: _field('Email'),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _password,
-              obscureText: true,
-              autofillHints: const [AutofillHints.password],
-              decoration: _field('Password'),
-              onSubmitted: (_) => _busy ? null : _submit(),
-            ),
+            if (_codeSent) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _code,
+                keyboardType: TextInputType.number,
+                autofillHints: const [AutofillHints.oneTimeCode],
+                decoration: _field('6-digit code'),
+                onSubmitted: (_) => _busy ? null : _verify(),
+              ),
+            ],
             if (_message != null) ...[
               const SizedBox(height: 12),
               Text(
@@ -189,18 +219,26 @@ class _AuthPageState extends State<AuthPage> {
                 minimumSize: const Size.fromHeight(48),
                 shape: const StadiumBorder(),
               ),
-              onPressed: _busy ? null : _submit,
-              child: Text(_busy ? 'Please wait…' : (_creating ? 'Create account' : 'Sign in')),
+              onPressed: _busy ? null : (_codeSent ? _verify : _sendCode),
+              child: Text(_busy ? 'Please wait…' : (_codeSent ? 'Sign in' : 'Email me a code')),
             ),
-            TextButton(
-              onPressed: _busy
-                  ? null
-                  : () => setState(() {
-                      _creating = !_creating;
-                      _message = null;
-                    }),
-              child: Text(_creating ? 'I already have an account' : 'Create an account'),
-            ),
+            if (_codeSent)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() {
+                            _codeSent = false;
+                            _code.clear();
+                            _message = null;
+                          }),
+                    child: const Text('Use a different email'),
+                  ),
+                  TextButton(onPressed: _busy ? null : _sendCode, child: const Text('Resend code')),
+                ],
+              ),
           ],
         ),
       ),

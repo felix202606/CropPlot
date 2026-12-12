@@ -1,8 +1,9 @@
 "use client";
 
 import { trackEvent } from "@/lib/analytics";
-import { browserSupabase } from "@/lib/supabase-browser";
+import { browserSupabase, syncProfileName } from "@/lib/supabase-browser";
 import { syncGrowth } from "@/lib/growth";
+import { hasProAccess } from "@/lib/subscription";
 import type { Session } from "@supabase/supabase-js";
 import { useEffect, useState, type FormEvent } from "react";
 
@@ -12,8 +13,8 @@ function supabase() {
 
 export function AccountForm() {
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [creating, setCreating] = useState(true);
+  const [code, setCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState(false);
@@ -37,18 +38,25 @@ export function AccountForm() {
     let cancelled = false;
     const userId = session.user.id;
     supabase()
-      .from("subscriptions")
-      .select("status")
-      .eq("email", address)
-      .limit(1)
-      .then(({ data }) => {
+      .from("profiles")
+      .select("subscription_status,current_period_end")
+      .eq("id", userId)
+      .maybeSingle()
+      .then(async ({ data, error: profileError }) => {
         if (cancelled) return;
-        const status = data?.[0]?.status;
+        if (!profileError && data) {
+          setPlan(hasProAccess(data.subscription_status, data.current_period_end) ? "Pro" : "Free");
+          return;
+        }
+        const fallback = await supabase().from("subscriptions").select("status").eq("email", address).limit(1);
+        if (cancelled) return;
+        const status = fallback.data?.[0]?.status;
         setPlan(status === "active" || status === "trialing" ? "Pro" : "Free");
       });
     syncGrowth(userId).then((result) => {
       if (!cancelled && result) setInvite(result);
     });
+    void syncProfileName(session);
     return () => {
       cancelled = true;
     };
@@ -58,34 +66,54 @@ export function AccountForm() {
     return `${window.location.origin}/account/`;
   }
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (!email.trim() || password.length < 6) {
+  async function sendCode(event?: FormEvent) {
+    event?.preventDefault();
+    const address = email.trim();
+    if (!address.includes("@")) {
       setError(true);
-      setMessage("Use an email and a password of at least 6 characters.");
+      setMessage("Enter the email address you want to use.");
       return;
     }
     setBusy(true);
     setMessage(null);
-    const auth = supabase().auth;
-    const result = creating
-      ? await auth.signUp({
-          email: email.trim(),
-          password,
-          options: { emailRedirectTo: redirectTo() },
-        })
-      : await auth.signInWithPassword({ email: email.trim(), password });
+    const { error: otpError } = await supabase().auth.signInWithOtp({
+      email: address,
+      options: { shouldCreateUser: true },
+    });
     setBusy(false);
-    if (result.error) {
+    if (otpError) {
       setError(true);
-      setMessage(result.error.message);
+      setMessage(otpError.message);
       return;
     }
-    trackEvent(creating ? "sign_up" : "login", { method: "email" });
-    if (creating && !result.data.session) {
-      setError(false);
-      setMessage("Check your email to confirm the account, then sign in.");
+    setCodeSent(true);
+    setError(false);
+    setMessage("We sent a 6-digit code to that email.");
+  }
+
+  async function verifyCode(event: FormEvent) {
+    event.preventDefault();
+    const token = code.trim();
+    if (!/^\d{6}$/.test(token)) {
+      setError(true);
+      setMessage("Enter the 6-digit code from the email.");
+      return;
     }
+    setBusy(true);
+    setMessage(null);
+    const { data, error: verifyError } = await supabase().auth.verifyOtp({
+      email: email.trim(),
+      token,
+      type: "email",
+    });
+    setBusy(false);
+    if (verifyError) {
+      setError(true);
+      setMessage(verifyError.message);
+      return;
+    }
+    const created = data.user?.created_at ? Date.parse(data.user.created_at) : 0;
+    trackEvent(Date.now() - created < 2 * 60 * 1000 ? "sign_up" : "login", { method: "email" });
   }
 
   async function oauth(provider: "google" | "apple") {
@@ -130,7 +158,7 @@ export function AccountForm() {
 
   return (
     <form
-      onSubmit={onSubmit}
+      onSubmit={codeSent ? verifyCode : sendCode}
       className="mx-auto flex max-w-md flex-col gap-3 rounded-3xl bg-white p-8 shadow-sm ring-1 ring-soil-100"
     >
       <button
@@ -158,20 +186,26 @@ export function AccountForm() {
         type="email"
         autoComplete="email"
         value={email}
+        readOnly={codeSent}
         onChange={(event) => setEmail(event.target.value)}
-        className="rounded-xl border border-soil-100 px-3 py-2"
+        className="rounded-xl border border-soil-100 px-3 py-2 read-only:bg-soil-50"
       />
-      <label className="text-sm font-medium" htmlFor="password">
-        Password
-      </label>
-      <input
-        id="password"
-        type="password"
-        autoComplete={creating ? "new-password" : "current-password"}
-        value={password}
-        onChange={(event) => setPassword(event.target.value)}
-        className="rounded-xl border border-soil-100 px-3 py-2"
-      />
+      {codeSent ? (
+        <>
+          <label className="text-sm font-medium" htmlFor="code">
+            6-digit code
+          </label>
+          <input
+            id="code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={code}
+            onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+            className="rounded-xl border border-soil-100 px-3 py-2 tracking-[0.3em]"
+          />
+        </>
+      ) : null}
       {message ? (
         <p className={error ? "text-sm text-red-700" : "text-sm text-leaf-700"}>{message}</p>
       ) : null}
@@ -180,19 +214,26 @@ export function AccountForm() {
         disabled={busy}
         className="mt-2 rounded-full bg-leaf-600 px-5 py-3 text-sm font-semibold text-white hover:bg-leaf-700 disabled:opacity-60"
       >
-        {busy ? "Please wait…" : creating ? "Create account" : "Sign in"}
+        {busy ? "Please wait…" : codeSent ? "Sign in" : "Email me a code"}
       </button>
-      <button
-        type="button"
-        disabled={busy}
-        className="text-sm font-medium text-leaf-700"
-        onClick={() => {
-          setCreating((value) => !value);
-          setMessage(null);
-        }}
-      >
-        {creating ? "I already have an account" : "Create an account"}
-      </button>
+      {codeSent ? (
+        <div className="flex justify-between text-sm font-medium text-leaf-700">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setCodeSent(false);
+              setCode("");
+              setMessage(null);
+            }}
+          >
+            Use a different email
+          </button>
+          <button type="button" disabled={busy} onClick={() => void sendCode()}>
+            Resend code
+          </button>
+        </div>
+      ) : null}
     </form>
   );
 }

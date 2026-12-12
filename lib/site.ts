@@ -128,6 +128,6 @@ export const faqs = [
   },
   {
     q: "Can I cancel Pro anytime?",
-    a: "Yes. Monthly Pro is $9.99 and renews each month. Annual Pro is $49.99 and renews each year. Cancel in the App Store or Google Play and keep Pro until the period you already paid for ends. Pro subscriptions are bought in the App Store or Google Play; website checkout is not open yet.",
+    a: "Yes. Monthly Pro is $9.99 and renews each month. Annual Pro is $49.99 and renews each year. Buy it in the App Store, Google Play, or on this website after you sign in. Cancel and keep Pro until the period you already paid for ends.",
   },
 ];

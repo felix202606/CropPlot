@@ -1,3 +1,4 @@
+import { hasProAccess } from "../../lib/subscription";
 import type { Env } from "./env";
 
 type Configured = Env & { SUPABASE_URL: string; SUPABASE_SERVICE_ROLE_KEY: string };
@@ -135,8 +136,9 @@ export async function creditAffiliateCommission(
 // A refunded charge drops the commission out of the affiliate balance.
 export async function refundAffiliateCommission(env: Env, referredUserId: string | null) {
   if (!crmConfigured(env) || !referredUserId) return;
-  await sbPatch(env, "referrals", `referred_id=eq.${referredUserId}&agent_id=not.is.null`, {
-    commission_status: "refunded",
+  await sbPatch(env, "agent_payouts", `user_id=eq.${referredUserId}&status=eq.pending`, {
+    amount_cents: 0,
+    note: "refunded",
   });
 }
 
@@ -171,12 +173,12 @@ export async function fetchRecipients(
     email: string | null;
     fcm_token: string | null;
     hemisphere: string | null;
-  }>(env, "profiles?select=id,email,fcm_token,hemisphere&limit=5000");
-  const activeSubs = await sbGet<{ email: string }>(
+    subscription_status: string | null;
+    current_period_end: string | null;
+  }>(
     env,
-    "subscriptions?status=in.(active,trialing)&select=email",
+    "profiles?select=id,email,fcm_token,hemisphere,subscription_status,current_period_end&limit=5000",
   );
-  const proEmails = new Set(activeSubs.map((s) => s.email.toLowerCase()));
 
   return profiles
     .filter((p) => p.email)
@@ -184,7 +186,7 @@ export async function fetchRecipients(
     .map((p) => ({
       email: (p.email as string).toLowerCase(),
       fcm_token: p.fcm_token,
-      pro: proEmails.has((p.email as string).toLowerCase()),
+      pro: hasProAccess(p.subscription_status, p.current_period_end),
     }))
     .filter((p) => (audience === "all" ? true : audience === "pro" ? p.pro : !p.pro));
 }

@@ -4,6 +4,7 @@ import 'backend.dart';
 import 'db/garden_db.dart';
 import 'plants_catalog.dart';
 import 'purchases.dart';
+import 'referral.dart';
 
 class GardenModel extends ChangeNotifier {
   GardenDb? _db;
@@ -63,6 +64,7 @@ class GardenModel extends ChangeNotifier {
     } catch (_) {}
     try {
       await syncPurchaseUser();
+      await attachStoredReferral();
       nextPro = nextPro || await purchasesProActive();
     } catch (_) {}
     try {

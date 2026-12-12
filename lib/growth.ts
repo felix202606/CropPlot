@@ -24,6 +24,33 @@ function blankTouch(): FirstTouch {
   };
 }
 
+function cleanReferral(code: string | null) {
+  const clean = (code ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16);
+  return clean.length >= 3 ? clean : null;
+}
+
+function rememberAgentCookie(code: string | null) {
+  const clean = cleanReferral(code);
+  if (!clean) return;
+  localStorage.setItem("cp_ref", clean);
+  document.cookie = `cp_ref=${clean}; Max-Age=${60 * 60 * 24 * 90}; Path=/; SameSite=Lax`;
+}
+
+function cookieValue(name: string) {
+  for (const part of document.cookie.split(";")) {
+    const [key, ...rest] = part.trim().split("=");
+    if (key === name) return decodeURIComponent(rest.join("="));
+  }
+  return null;
+}
+
+// Static export cannot rely on the checkout request carrying the cookie.
+// The pricing button reads this and sends it as referralCode.
+export function readStoredReferral() {
+  const params = new URLSearchParams(window.location.search);
+  return cleanReferral(localStorage.getItem("cp_ref")) ?? cleanReferral(readTouch()?.code ?? null) ?? cleanReferral(cookieValue("cp_ref")) ?? cleanReferral(params.get("ref"));
+}
+
 export function rememberVisit() {
   const params = new URLSearchParams(window.location.search);
   const incoming: FirstTouch = {
@@ -38,6 +65,7 @@ export function rememberVisit() {
   const saved = readTouch();
   if (!saved) {
     localStorage.setItem(storageKey, JSON.stringify(incoming));
+    rememberAgentCookie(incoming.code);
     return;
   }
   const merged = { ...saved };
@@ -45,6 +73,7 @@ export function rememberVisit() {
     if (!merged[key] && incoming[key]) merged[key] = incoming[key];
   }
   localStorage.setItem(storageKey, JSON.stringify(merged));
+  rememberAgentCookie(merged.code);
 }
 
 function readTouch(): FirstTouch | null {

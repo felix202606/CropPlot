@@ -45,7 +45,7 @@ flutter test
 flutter run
 ```
 
-Sign in with the same email used at checkout. New accounts must confirm that email before the first sign-in. Pro shows when that email has an active subscription.
+Sign in with Google, Apple, or the 6-digit code sent to an email. A new email creates the account when the code is entered. Pro shows when that email has an active subscription.
 
 ## Deploy (Cloudflare Pages)
 

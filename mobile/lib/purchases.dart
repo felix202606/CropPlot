@@ -33,8 +33,9 @@ Future<bool> purchasesProActive() async {
   return info.entitlements.active.containsKey(proEntitlement);
 }
 
-/// Shows the paywall of the current offering. Prices and layout come from the
-/// RevenueCat dashboard, so the price can change without an app update.
+/// Shows the paywall of the current offering. Affiliate links do not change
+/// this price. The app always sells the full-price offering. Web checkout is
+/// where an affiliate code applies the 9折 coupon.
 Future<PaywallResult> presentCropPlotPaywall() {
   return RevenueCatUI.presentPaywall(displayCloseButton: true);
 }

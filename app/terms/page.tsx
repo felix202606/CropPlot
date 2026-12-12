@@ -49,8 +49,7 @@ export default function TermsPage() {
         it in the Google Play app under Payments and subscriptions.
       </p>
       <p>
-        Website checkout is not open. When it opens, Stripe charges the card you enter and RevenueCat
-        records the subscription. Email{" "}
+        If you buy Pro on this website, Stripe charges the card you enter. Sign in first. Email{" "}
         <a className="text-leaf-700 underline" href={`mailto:${site.email}`}>{site.email}</a> to
         cancel that subscription.
       </p>

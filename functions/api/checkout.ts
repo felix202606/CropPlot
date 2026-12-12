@@ -1,5 +1,7 @@
+import { activeAgent, agentCode, rememberReferral, winbackValid } from "../lib/billing";
 import type { Env } from "../lib/env";
 import { stripeForm } from "../lib/stripe";
+import { userFromAccessToken } from "../lib/supabase";
 
 // Stable label so Checkout sessions can be compared in the Stripe Dashboard.
 const INTEGRATION_ID = "cropplot_pro_mnvqplrx";
@@ -34,4 +36,101 @@ export async function onRequestGet(context: { request: Request; env: Env }) {
   } catch (error) {
     return new Response(error instanceof Error ? error.message : "Checkout failed", { status: 502 });
   }
+}
+
+type CheckoutBody = {
+  priceId?: string;
+  interval?: "monthly" | "annual";
+  userId?: string;
+  userEmail?: string;
+  winbackToken?: string;
+  referralCode?: string;
+};
+
+export async function onRequestPost(context: { request: Request; env: Env }) {
+  const { env, request } = context;
+  const origin = new URL(request.url).origin;
+  if (!env.STRIPE_SECRET_KEY || !env.SUPABASE_URL) {
+    return Response.json({ error: "Checkout is not configured" }, { status: 503 });
+  }
+
+  const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+  const user = token ? await userFromAccessToken(env, token) : null;
+  if (!user) return Response.json({ error: "Sign in required" }, { status: 401 });
+
+  const body = (await request.json().catch(() => null)) as CheckoutBody | null;
+  if (body?.userId && body.userId !== user.id) {
+    return Response.json({ error: "User does not match the session" }, { status: 403 });
+  }
+
+  const annual = env.STRIPE_PRICE_ANNUAL || env.STRIPE_PRICE_ID;
+  const monthly = env.STRIPE_PRICE_MONTHLY;
+  const priceId = resolvePrice(body, monthly, annual);
+  if (!priceId) return Response.json({ error: "Unknown price" }, { status: 400 });
+  const interval = priceId === monthly ? "monthly" : "annual";
+
+  const referral = agentCode(body?.referralCode);
+  if (referral && !env.SUPABASE_SERVICE_ROLE_KEY) {
+    return Response.json({ error: "Checkout is not configured" }, { status: 503 });
+  }
+  let agentActive = false;
+  if (referral) {
+    try {
+      agentActive = await activeAgent(env, referral);
+    } catch (error) {
+      return Response.json({ error: error instanceof Error ? error.message : "Agent lookup failed" }, { status: 502 });
+    }
+  }
+  let coupon: string | null = null;
+  if (interval === "annual" && body?.winbackToken) {
+    const secret = env.WINBACK_TOKEN_SECRET || env.STRIPE_WEBHOOK_SECRET;
+    if (!secret || !(await winbackValid(body.winbackToken, user.id, secret))) {
+      return Response.json({ error: "Win-back offer is not valid" }, { status: 400 });
+    }
+    coupon = env.STRIPE_COUPON_WINBACK || "WINBACK_20_OFF";
+  } else if (interval === "annual" && agentActive) {
+    coupon = env.STRIPE_COUPON_AGENT || "AGENT_10_OFF";
+  }
+
+  if (agentActive) await rememberReferral(env, user.id, referral);
+
+  const email = user.email || body?.userEmail;
+  if (!email) return Response.json({ error: "Account has no email" }, { status: 400 });
+
+  const params = new URLSearchParams({
+    mode: "subscription",
+    customer_email: email,
+    client_reference_id: user.id,
+    cancel_url: `${origin}/pricing/`,
+    "line_items[0][price]": priceId,
+    "line_items[0][quantity]": "1",
+    "metadata[supabase_user_id]": user.id,
+    "subscription_data[metadata][supabase_user_id]": user.id,
+    "subscription_data[metadata][product]": "cropplot_pro",
+    "subscription_data[billing_mode][type]": "flexible",
+  });
+  if (agentActive && referral) {
+    params.set("metadata[referred_by_code]", referral);
+    params.set("subscription_data[metadata][referred_by_code]", referral);
+  }
+  if (coupon) params.set("discounts[0][coupon]", coupon);
+
+  const success = `${encodeURIComponent(`${origin}/subscribe/success/?session_id=`)}{CHECKOUT_SESSION_ID}`;
+  try {
+    const session = (await stripeForm(env.STRIPE_SECRET_KEY, "checkout/sessions", `${params.toString()}&success_url=${success}`)) as {
+      url?: string;
+    };
+    if (!session.url) return Response.json({ error: "Stripe did not return a checkout URL" }, { status: 502 });
+    return Response.json({ url: session.url });
+  } catch (error) {
+    return Response.json({ error: error instanceof Error ? error.message : "Checkout failed" }, { status: 502 });
+  }
+}
+
+function resolvePrice(body: CheckoutBody | null, monthly: string | undefined, annual: string | undefined) {
+  const requested = body?.priceId;
+  if (requested && (requested === monthly || requested === annual)) return requested;
+  if (body?.interval === "monthly") return monthly ?? null;
+  if (body?.interval === "annual" || !body?.interval) return annual ?? null;
+  return null;
 }

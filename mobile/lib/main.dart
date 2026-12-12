@@ -9,11 +9,13 @@ import 'backend.dart';
 import 'db/knowledge_store.dart';
 import 'purchases.dart';
 import 'push.dart';
+import 'referral.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await startBackend();
   await startPurchases();
+  await startReferralLinks();
   await KnowledgeStore.open();
   await startPush();
   runApp(const CropPlotApp());
@@ -50,8 +52,16 @@ class _AuthGateState extends State<AuthGate> {
   void initState() {
     super.initState();
     _auth = backend.auth.onAuthStateChange.listen((_) {
+      if (backend.auth.currentSession != null) {
+        syncProfileName();
+        attachStoredReferral();
+      }
       if (mounted) setState(() {});
     });
+    if (backend.auth.currentSession != null) {
+      syncProfileName();
+      attachStoredReferral();
+    }
   }
 
   @override

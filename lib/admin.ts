@@ -11,10 +11,16 @@ export type UserRow = {
   referral_code: string;
   usda_zone: string | null;
   hemisphere: "N" | "S" | null;
-  unit_system: "imperial" | "metric";
+  unit_system?: "imperial" | "metric" | null;
   ai_credits: number;
   fcm_token: string | null;
-  last_active_at: string | null;
+  last_active_at?: string | null;
+  subscription_status?: string | null;
+  plan_interval?: string | null;
+  payment_provider?: string | null;
+  current_period_end?: string | null;
+  referred_by_code?: string | null;
+  stripe_customer_id?: string | null;
   created_at: string;
 };
 

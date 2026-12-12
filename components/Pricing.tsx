@@ -1,3 +1,4 @@
+import { CheckoutButton } from "@/components/CheckoutButton";
 import { plans } from "@/lib/site";
 
 export function Pricing() {
@@ -47,6 +48,9 @@ export function Pricing() {
           >
             {plan.cta}
           </a>
+          {plan.id === "monthly" || plan.id === "annual" ? (
+            <CheckoutButton interval={plan.id} highlighted={plan.highlighted} />
+          ) : null}
         </div>
       ))}
       </div>

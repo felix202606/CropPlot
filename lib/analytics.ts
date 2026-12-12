@@ -13,8 +13,8 @@ export const GA_MEASUREMENT_ID = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID || "G
 //  download_click      Click on a link to the download section (/#download, #download)
 //  pricing_view        The pricing section (#pricing) or /pricing/ page came into view (once per page view)
 //  pricing_plan_click  Click on a pricing plan button; param plan = free | monthly | annual
-//  sign_up             Email account created; param method = email
-//  login               Email sign-in succeeded; param method = email
+//  sign_up             Email code created a new account; param method = email
+//  login               Email code signed in an existing account; param method = email
 //  oauth_login_start   Google/Apple sign-in started; param method = google | apple (the result
 //                      happens after the redirect back, so only the start is tracked here)
 //  support_email_click Click on a mailto: link to support

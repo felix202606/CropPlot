@@ -11,6 +11,17 @@ Future<void> startBackend() {
 
 SupabaseClient get backend => Supabase.instance.client;
 
+/// Copies the Google or Apple name onto an empty profile. Does not replace a name already saved.
+Future<void> syncProfileName() async {
+  final user = backend.auth.currentUser;
+  if (user == null) return;
+  final meta = user.userMetadata ?? {};
+  final raw = meta['full_name'] ?? meta['name'];
+  final name = raw is String ? raw.trim() : '';
+  if (name.isEmpty) return;
+  await backend.from('profiles').update({'display_name': name}).eq('id', user.id).isFilter('display_name', null);
+}
+
 /// Deep link Supabase sends the user back to after Google or Apple sign-in.
 const authRedirect = 'cropplot://login-callback';
 
@@ -151,9 +162,26 @@ Future<String?> savedHardinessZone() async {
   return row?['usda_zone'] as String?;
 }
 
-/// Pro is on when Stripe has marked this email active or trialing.
+/// Pro follows profiles.
+/// isPro = active || trialing || (canceled && current_period_end > now)
+/// Older installs that cannot read the new columns still check subscriptions.
 Future<bool> proActive() async {
-  final email = backend.auth.currentUser?.email;
+  final user = backend.auth.currentUser;
+  if (user == null) return false;
+  try {
+    final row = await backend
+        .from('profiles')
+        .select('subscription_status, current_period_end')
+        .eq('id', user.id)
+        .maybeSingle();
+    if (row != null) {
+      final status = row['subscription_status'] as String?;
+      final end = row['current_period_end'] as String?;
+      final periodOpen = end != null && DateTime.parse(end).isAfter(DateTime.now().toUtc());
+      return status == 'active' || status == 'trialing' || (status == 'canceled' && periodOpen);
+    }
+  } catch (_) {}
+  final email = user.email;
   if (email == null) return false;
   final rows = await backend.from('subscriptions').select('status').eq('email', email).limit(1);
   if (rows.isEmpty) return false;
