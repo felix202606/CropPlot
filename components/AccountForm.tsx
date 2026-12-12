@@ -167,8 +167,10 @@ export function AccountForm() {
         </p>
         {invite?.code ? (
           <p className="mt-4 text-sm text-soil-900/80">
-            Invite link: https://cropplot.com/?ref={invite.code}
-            <span className="mt-1 block text-soil-900/60">{invite.invited} friends joined</span>
+            Friend invite: https://cropplot.com/?ref={invite.code}
+            <span className="mt-1 block text-soil-900/60">
+              {invite.invited} friends joined. This is your personal invite, not an affiliate link.
+            </span>
           </p>
         ) : null}
         {provider === "apple" || provider === "google" ? (

@@ -1,8 +1,6 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { day, money } from "@/lib/admin";
 import { affiliateLink } from "@/lib/growth";
@@ -27,25 +25,30 @@ type Commission = {
   note: string | null;
 };
 
+type Withdrawal = {
+  id: string;
+  amount_cents: number;
+  status: "requested" | "paid" | "rejected";
+  created_at: string;
+  paid_at: string | null;
+};
+
 type AffiliateHome = {
   name: string;
   code: string;
   status: string;
   commission_percent: number;
-  payout_method: "paypal" | "bank" | "other";
-  paypal_email: string | null;
   earned_cents: number;
   paid_cents: number;
   due_cents: number;
   referrals: Referral[];
   commissions: Commission[];
+  withdrawals: Withdrawal[];
 };
 
 export function AffiliateDesk() {
   const [session, setSession] = useState<Session | null>(null);
   const [home, setHome] = useState<AffiliateHome | null>(null);
-  const [method, setMethod] = useState<"paypal" | "bank" | "other">("paypal");
-  const [account, setAccount] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -71,10 +74,6 @@ export function AffiliateDesk() {
     setError(null);
     const next = (data ?? null) as AffiliateHome | null;
     setHome(next);
-    if (next) {
-      setMethod(next.payout_method ?? "paypal");
-      setAccount(next.paypal_email ?? "");
-    }
   }, [session]);
 
   useEffect(() => {
@@ -90,19 +89,15 @@ export function AffiliateDesk() {
     setCopied(true);
   }
 
-  async function savePayout() {
+  async function withdraw() {
     setBusy(true);
     setError(null);
     setNotice(null);
-    const { data, error: rpcError } = await browserSupabase().rpc("update_affiliate_payout", {
-      p_method: method,
-      p_account: account.trim(),
-    });
+    const { data, error: rpcError } = await browserSupabase().rpc("request_affiliate_withdrawal");
     setBusy(false);
     if (rpcError) return setError(rpcError.message);
-    const next = data as AffiliateHome;
-    setHome(next);
-    setNotice("Payout details saved. The admin desk sees the same record.");
+    setHome(data as AffiliateHome);
+    setNotice("Withdrawal requested. It shows in the CRM until it is paid.");
   }
 
   return (
@@ -128,36 +123,47 @@ export function AffiliateDesk() {
           <Stat label="Due" value={money(home.due_cents)} />
         </div>
 
-        <form
-          className="mt-8 grid gap-3 sm:grid-cols-[10rem_1fr_auto] sm:items-end"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void savePayout();
-          }}
-        >
-          <div>
-            <Label>Payout</Label>
-            <select
-              value={method}
-              onChange={(event) => setMethod(event.target.value as "paypal" | "bank" | "other")}
-              className="h-10 w-full rounded-xl border border-soil-100 bg-white px-3 text-sm"
-            >
-              <option value="paypal">PayPal</option>
-              <option value="bank">Bank</option>
-              <option value="other">Other</option>
-            </select>
-          </div>
-          <div>
-            <Label>Payout account</Label>
-            <Input value={account} onChange={(event) => setAccount(event.target.value)} placeholder="paypal@ or account" />
-          </div>
-          <Button type="submit" disabled={busy}>
-            {busy ? "Saving…" : "Save"}
+        <div className="mt-6">
+          <Button
+            type="button"
+            disabled={busy || home.due_cents <= 0 || home.withdrawals.some((row) => row.status === "requested") || home.status === "paused"}
+            onClick={() => void withdraw()}
+          >
+            {busy ? "Requesting…" : `Withdraw ${money(Math.max(home.due_cents, 0))}`}
           </Button>
-        </form>
+        </div>
         {notice ? <p className="mt-3 text-sm text-leaf-700">{notice}</p> : null}
         {error ? <p className="mt-3 text-sm text-red-700">{error}</p> : null}
       </div>
+
+      <h3 className="mt-8 mb-3 font-display text-2xl font-semibold text-leaf-900">Withdrawals</h3>
+      <Table>
+        <THead>
+          <TR>
+            <TH>Requested</TH>
+            <TH>Amount</TH>
+            <TH>Status</TH>
+            <TH>Paid</TH>
+          </TR>
+        </THead>
+        <TBody>
+          {home.withdrawals.map((row) => (
+            <TR key={row.id}>
+              <TD>{day(row.created_at)}</TD>
+              <TD>{money(row.amount_cents)}</TD>
+              <TD className="capitalize">{row.status}</TD>
+              <TD>{row.paid_at ? day(row.paid_at) : "—"}</TD>
+            </TR>
+          ))}
+          {home.withdrawals.length === 0 ? (
+            <TR>
+              <TD colSpan={4} className="py-8 text-center text-soil-900/50">
+                No withdrawals yet.
+              </TD>
+            </TR>
+          ) : null}
+        </TBody>
+      </Table>
 
       <h3 className="mt-8 mb-3 font-display text-2xl font-semibold text-leaf-900">People you referred</h3>
       <Table>
