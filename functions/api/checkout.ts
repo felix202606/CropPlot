@@ -94,13 +94,15 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   if (interval === "annual" && body?.winbackToken) {
     try {
       const valid = await winbackOfferActive(env, user.id, body.winbackToken);
-      if (!valid) return Response.json({ error: "Win-back offer is not valid" }, { status: 400 });
+      if (valid) {
+        winbackToken = body.winbackToken;
+        coupon = env.STRIPE_COUPON_WINBACK || "WINBACK_20_OFF";
+      }
     } catch (error) {
       return Response.json({ error: error instanceof Error ? error.message : "Win-back lookup failed" }, { status: 502 });
     }
-    winbackToken = body.winbackToken;
-    coupon = env.STRIPE_COUPON_WINBACK || "WINBACK_20_OFF";
-  } else if (interval === "annual" && agentActive) {
+  }
+  if (!coupon && interval === "annual" && agentActive) {
     coupon = env.STRIPE_COUPON_AGENT || "AGENT_10_OFF";
   }
 

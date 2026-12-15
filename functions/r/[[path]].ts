@@ -18,19 +18,23 @@ export async function onRequestGet(context: { request: Request; params: { path?:
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f4f1ea; color: #1c1917; font: 16px/1.5 system-ui, sans-serif; }
   a { color: #3d6b3a; }
 </style>
-<p>Opening CropPlot… <a href="/">Continue on the web</a></p>
+<p>Opening CropPlot… <a href="/pricing/?ref=${code}&amp;offer=agent">Continue on the web</a></p>
 <script>
   var code = ${JSON.stringify(code)};
-  try { localStorage.setItem("cp_ref", code); } catch (e) {}
+  try {
+    localStorage.setItem("cp_ref", code);
+    localStorage.setItem("cp_agent_offer", code);
+  } catch (e) {}
   var mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  var pricing = "/pricing/?ref=" + code + "&offer=agent";
   if (!mobile) {
-    location.replace("/");
+    location.replace(pricing);
   } else {
     var started = Date.now();
     location.href = "cropplot://r/" + code;
     setTimeout(function () {
       if (document.hidden || Date.now() - started > 1600) return;
-      location.replace("/");
+      location.replace(pricing);
     }, 900);
   }
 </script>`;

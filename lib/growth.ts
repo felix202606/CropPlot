@@ -44,11 +44,28 @@ function cookieValue(name: string) {
   return null;
 }
 
-// Static export cannot rely on the checkout request carrying the cookie.
-// The pricing button reads this and sends it as referralCode.
+// A link click is explicit. It replaces whatever code an earlier visit stored,
+// then later reads can use localStorage after the query is removed.
 export function readStoredReferral() {
   const params = new URLSearchParams(window.location.search);
-  return cleanReferral(localStorage.getItem("cp_ref")) ?? cleanReferral(readTouch()?.code ?? null) ?? cleanReferral(cookieValue("cp_ref")) ?? cleanReferral(params.get("ref"));
+  const fromUrl = cleanReferral(params.get("ref"));
+  if (fromUrl) {
+    if (params.get("offer") === "agent") localStorage.setItem("cp_agent_offer", fromUrl);
+    else localStorage.removeItem("cp_agent_offer");
+    rememberAgentCookie(fromUrl);
+    params.delete("ref");
+    params.delete("offer");
+    const next = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}${window.location.hash}`;
+    window.history.replaceState(null, "", next);
+    return fromUrl;
+  }
+  return cleanReferral(localStorage.getItem("cp_ref")) ?? cleanReferral(readTouch()?.code ?? null) ?? cleanReferral(cookieValue("cp_ref"));
+}
+
+// Only /r/ links set this. A friend invite uses the same ?ref= slot and clears it.
+export function agentOfferActive() {
+  const code = readStoredReferral();
+  return Boolean(code) && localStorage.getItem("cp_agent_offer") === code;
 }
 
 export function affiliateLink(code: string) {
@@ -57,10 +74,8 @@ export function affiliateLink(code: string) {
 
 export function rememberVisit() {
   const params = new URLSearchParams(window.location.search);
-  const code =
-    cleanReferral(params.get("ref")) ??
-    cleanReferral(cookieValue("cp_ref")) ??
-    cleanReferral(localStorage.getItem("cp_ref"));
+  const explicit = cleanReferral(params.get("ref"));
+  const code = explicit ?? cleanReferral(localStorage.getItem("cp_ref")) ?? cleanReferral(cookieValue("cp_ref"));
   const incoming: FirstTouch = {
     source: params.get("utm_source"),
     medium: params.get("utm_medium"),
@@ -77,9 +92,10 @@ export function rememberVisit() {
     return;
   }
   const merged = { ...saved };
-  for (const key of ["source", "medium", "campaign", "content", "code"] as const) {
+  for (const key of ["source", "medium", "campaign", "content"] as const) {
     if (!merged[key] && incoming[key]) merged[key] = incoming[key];
   }
+  if (code) merged.code = code;
   localStorage.setItem(storageKey, JSON.stringify(merged));
   rememberAgentCookie(merged.code);
 }
@@ -95,7 +111,9 @@ function readTouch(): FirstTouch | null {
 }
 
 export async function syncGrowth(userId: string) {
-  const touch = readTouch() ?? blankTouch();
+  rememberVisit();
+  const code = readStoredReferral();
+  const touch = { ...(readTouch() ?? blankTouch()), code };
   const client = browserSupabase();
   const inserted = await client.from("attributions").insert({
     user_id: userId,
@@ -108,7 +126,7 @@ export async function syncGrowth(userId: string) {
     code: touch.code,
   });
   if (inserted.error && inserted.error.code !== "23505") return null;
-  if (touch.code) await client.rpc("claim_referral", { referral_code: touch.code });
+  if (code) await client.rpc("claim_referral", { referral_code: code });
 
   const [{ data: profile }, { count }] = await Promise.all([
     client.from("profiles").select("referral_code").eq("id", userId).maybeSingle(),

@@ -1,3 +1,5 @@
+import { AgentOffer } from "@/components/AgentOffer";
+import { AnnualPrice } from "@/components/AnnualPrice";
 import { CheckoutButton } from "@/components/CheckoutButton";
 import { WinbackOffer } from "@/components/WinbackOffer";
 import { plans } from "@/lib/site";
@@ -6,6 +8,7 @@ export function Pricing() {
   return (
     <div>
       <WinbackOffer />
+      <AgentOffer />
       <div className="mx-auto grid max-w-5xl gap-6 md:grid-cols-3">
       {plans.map((plan) => (
         <div
@@ -26,12 +29,14 @@ export function Pricing() {
           <p className={`mt-1 text-sm ${plan.highlighted ? "text-leaf-100" : "text-soil-900/70"}`}>
             {plan.blurb}
           </p>
-          <p className="mt-6 flex items-baseline gap-2">
-            <span className="font-display text-5xl font-semibold">{plan.price}</span>
-            <span className={plan.highlighted ? "text-leaf-100" : "text-soil-900/60"}>
-              {plan.period}
-            </span>
-          </p>
+          {plan.id === "annual" ? (
+            <AnnualPrice highlighted={plan.highlighted} />
+          ) : (
+            <p className="mt-6 flex items-baseline gap-2">
+              <span className="font-display text-5xl font-semibold">{plan.price}</span>
+              <span className={plan.highlighted ? "text-leaf-100" : "text-soil-900/60"}>{plan.period}</span>
+            </p>
+          )}
           <ul className="mt-8 flex-1 space-y-3 text-sm">
             {plan.features.map((f) => (
               <li key={f} className="flex gap-3">

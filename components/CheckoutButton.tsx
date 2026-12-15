@@ -1,6 +1,6 @@
 "use client";
 
-import { readStoredReferral } from "@/lib/growth";
+import { agentOfferActive, readStoredReferral } from "@/lib/growth";
 import { browserSupabase } from "@/lib/supabase-browser";
 import { readStoredWinback } from "@/lib/winback";
 import { useEffect, useState } from "react";
@@ -14,10 +14,12 @@ export function CheckoutButton({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [winback, setWinback] = useState(false);
+  const [offer, setOffer] = useState<"full" | "agent" | "winback">("full");
 
   useEffect(() => {
-    setWinback(interval === "annual" && Boolean(readStoredWinback()));
+    if (interval !== "annual") return;
+    if (readStoredWinback()) setOffer("winback");
+    else if (agentOfferActive()) setOffer("agent");
   }, [interval]);
 
   async function start() {
@@ -65,7 +67,13 @@ export function CheckoutButton({
             : "border-leaf-600 text-leaf-700 hover:bg-leaf-50"
         }`}
       >
-        {busy ? "Opening checkout…" : winback ? "Get Annual Pro for $39.99" : "Subscribe on the web"}
+        {busy
+          ? "Opening checkout…"
+          : offer === "winback"
+            ? "Get Annual Pro for $39.99"
+            : offer === "agent"
+              ? "Get Annual Pro for $44.99"
+              : "Subscribe on the web"}
       </button>
       {error ? (
         <p className={`mt-2 text-center text-xs ${highlighted ? "text-leaf-100" : "text-red-700"}`}>{error}</p>
