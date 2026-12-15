@@ -2,7 +2,7 @@
 
 import { Card, CardTitle, CardValue } from "@/components/ui/card";
 import { browserSupabase } from "@/lib/supabase-browser";
-import { usd } from "@/lib/admin";
+import { annualizedUsd, usd } from "@/lib/admin";
 import { useEffect, useState } from "react";
 import {
   Area,
@@ -47,7 +47,10 @@ export default function DashboardPage() {
 
       const [usersRes, subsRes, aiRes, signupRes, northRes, southRes] = await Promise.all([
         client.from("profiles").select("id", { count: "exact", head: true }),
-        client.from("subscriptions").select("provider,status,amount_usd"),
+        client
+          .from("profiles")
+          .select("payment_provider,subscription_status,plan_interval")
+          .in("subscription_status", ["active", "trialing"]),
         client.from("diagnoses").select("id", { count: "exact", head: true }),
         client.from("profiles").select("created_at").gte("created_at", since),
         client.from("profiles").select("id", { count: "exact", head: true }).eq("hemisphere", "N"),
@@ -55,12 +58,11 @@ export default function DashboardPage() {
       ]);
 
       const subs = subsRes.data ?? [];
-      const active = subs.filter((s) => s.status === "active" || s.status === "trialing");
-      const arr = active.reduce((sum, s) => sum + (Number(s.amount_usd) || 0), 0);
+      const arr = subs.reduce((sum, row) => sum + annualizedUsd(row.plan_interval as string | null), 0);
 
       const providerCounts = new Map<string, number>();
-      for (const s of active) {
-        const key = (s.provider as string) || "stripe";
+      for (const row of subs) {
+        const key = (row.payment_provider as string) || "unset";
         providerCounts.set(key, (providerCounts.get(key) ?? 0) + 1);
       }
 
@@ -77,7 +79,7 @@ export default function DashboardPage() {
       if (cancelled) return;
       setStats({
         users: usersRes.count ?? 0,
-        activeSubs: active.length,
+        activeSubs: subs.length,
         arrUsd: arr,
         aiRuns: aiRes.count ?? 0,
         signups: [...dayCounts].map(([day, count]) => ({ day: day.slice(5), count })),

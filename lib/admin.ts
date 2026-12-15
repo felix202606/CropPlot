@@ -121,7 +121,36 @@ export type MessageLogRow = {
   recipient_count: number | null;
   status: string;
   created_at: string;
+  kind?: string | null;
+  provider?: string | null;
+  recipient_email?: string | null;
+  user_id?: string | null;
+  scheduled_at?: string | null;
+  detail?: string | null;
 };
+
+export type SubscriptionProfile = {
+  id: string;
+  email: string | null;
+  display_name: string | null;
+  subscription_status: string;
+  plan_interval: string | null;
+  payment_provider: string | null;
+  current_period_end: string | null;
+  stripe_customer_id: string | null;
+  referred_by_code: string | null;
+  winback_email_sent_at?: string | null;
+  created_at: string;
+};
+
+export const MONTHLY_USD = 9.99;
+export const ANNUAL_USD = 49.99;
+
+export function annualizedUsd(interval: string | null) {
+  if (interval === "monthly") return MONTHLY_USD * 12;
+  if (interval === "annual") return ANNUAL_USD;
+  return 0;
+}
 
 export function money(cents: number) {
   return `$${(cents / 100).toFixed(2)}`;

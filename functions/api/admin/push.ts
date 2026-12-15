@@ -49,6 +49,9 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     body,
     recipient_count: tokens.length,
     status,
+    kind: "broadcast",
+    provider: "fcm",
+    detail: configured ? `Delivered ${sent}, failed ${failed}` : "Firebase is not configured",
   });
 
   return Response.json({ recipients: tokens.length, sent, failed, status });

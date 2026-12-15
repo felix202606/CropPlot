@@ -13,8 +13,10 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp();
 }
 
-/// Firebase, FCM token upload, and In-App Messaging. Safe to call before login;
-/// the token is written to `profiles.fcm_token` once a session exists.
+var _pushReady = false;
+var _askedPush = false;
+
+/// Firebase and token listeners. The notification prompt waits until sign-in.
 Future<void> startPush() async {
   try {
     await Firebase.initializeApp();
@@ -28,6 +30,18 @@ Future<void> startPush() async {
   FirebaseInAppMessaging.instance.setAutomaticDataCollectionEnabled(true);
 
   final messaging = FirebaseMessaging.instance;
+  messaging.onTokenRefresh.listen(_saveFcmToken);
+  backend.auth.onAuthStateChange.listen((_) {
+    _saveCurrentToken();
+  });
+  _pushReady = true;
+}
+
+/// Ask for notifications after the person is signed in, then store the token.
+Future<void> enablePush() async {
+  if (!_pushReady || _askedPush) return;
+  _askedPush = true;
+  final messaging = FirebaseMessaging.instance;
   await messaging.requestPermission(alert: true, badge: true, sound: true);
   if (Platform.isIOS) {
     await messaging.setForegroundNotificationPresentationOptions(
@@ -36,12 +50,7 @@ Future<void> startPush() async {
       sound: true,
     );
   }
-
   await _saveCurrentToken();
-  messaging.onTokenRefresh.listen(_saveFcmToken);
-  backend.auth.onAuthStateChange.listen((_) {
-    _saveCurrentToken();
-  });
 }
 
 Future<void> _saveCurrentToken() async {

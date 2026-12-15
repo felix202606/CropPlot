@@ -25,7 +25,32 @@ type Draft = {
   action_route: string;
   cta_label: string;
   active: boolean;
+  starts_at: string;
+  ends_at: string;
 };
+
+function toLocalInput(iso: string | null) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function fromLocalInput(value: string) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function windowLabel(row: ModalRow) {
+  const start = row.starts_at ? row.starts_at.slice(0, 10) : "";
+  const end = row.ends_at ? row.ends_at.slice(0, 10) : "";
+  if (!start && !end) return "Always";
+  if (start && end) return `${start} – ${end}`;
+  if (start) return `From ${start}`;
+  return `Until ${end}`;
+}
 
 const emptyDraft: Draft = {
   audience: "app",
@@ -39,6 +64,8 @@ const emptyDraft: Draft = {
   action_route: "",
   cta_label: "",
   active: false,
+  starts_at: "",
+  ends_at: "",
 };
 
 export default function ModalsPage() {
@@ -46,6 +73,8 @@ export default function ModalsPage() {
   const [editing, setEditing] = useState<ModalRow | null>(null);
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [where, setWhere] = useState<"all" | "app" | "web">("app");
+  const [activeOnly, setActiveOnly] = useState(false);
 
   const load = useCallback(async () => {
     const { data } = await browserSupabase()
@@ -74,10 +103,21 @@ export default function ModalsPage() {
     load();
   }
 
+  const visible = rows.filter((row) => {
+    if (where !== "all" && row.audience !== where) return false;
+    if (activeOnly && !row.active) return false;
+    return true;
+  });
+
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="font-display text-3xl font-semibold text-leaf-900">In-App Modals</h1>
+      <div className="mb-6 flex items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-3xl font-semibold text-leaf-900">In-app</h1>
+          <p className="mt-2 max-w-2xl text-sm text-soil-900/70">
+            Messages that open inside the app or on the website. Home banners stay on their own page.
+          </p>
+        </div>
         <Button onClick={() => setCreating(true)}>
           <Plus className="h-4 w-4" />
           New modal
@@ -86,18 +126,43 @@ export default function ModalsPage() {
 
       {notice ? <p className="mb-4 text-sm text-leaf-700">{notice}</p> : null}
 
+      <div className="mb-4 flex flex-wrap gap-2">
+        {(["app", "web", "all"] as const).map((value) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => setWhere(value)}
+            className={`rounded-full px-3 py-1.5 text-xs font-semibold capitalize ${
+              where === value ? "bg-leaf-600 text-white" : "bg-white text-soil-900/80 ring-1 ring-soil-100"
+            }`}
+          >
+            {value}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => setActiveOnly((value) => !value)}
+          className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
+            activeOnly ? "bg-leaf-600 text-white" : "bg-white text-soil-900/80 ring-1 ring-soil-100"
+          }`}
+        >
+          Active only
+        </button>
+      </div>
+
       <Table>
         <THead>
           <TR>
             <TH>Title</TH>
             <TH>Where</TH>
             <TH>Target</TH>
+            <TH>Window</TH>
             <TH>Active</TH>
             <TH></TH>
           </TR>
         </THead>
         <TBody>
-          {rows.map((row) => (
+          {visible.map((row) => (
             <TR key={row.id}>
               <TD className="whitespace-normal font-medium text-soil-900">
                 {row.title}
@@ -107,7 +172,9 @@ export default function ModalsPage() {
               <TD className="capitalize">
                 {row.plan_audience} · {row.target_hemisphere === "ALL" ? "both" : row.target_hemisphere} ·{" "}
                 {row.show_frequency.replace("_", " ")}
+                {row.action_route ? <span className="mt-0.5 block text-xs text-soil-900/50">{row.action_route}</span> : null}
               </TD>
+              <TD>{windowLabel(row)}</TD>
               <TD><Switch checked={row.active} onCheckedChange={() => toggle(row)} /></TD>
               <TD>
                 <div className="flex gap-2">
@@ -121,10 +188,10 @@ export default function ModalsPage() {
               </TD>
             </TR>
           ))}
-          {rows.length === 0 ? (
+          {visible.length === 0 ? (
             <TR>
-              <TD colSpan={5} className="py-8 text-center text-soil-900/50">
-                No modals yet.
+              <TD colSpan={6} className="py-8 text-center text-soil-900/50">
+                No modals in this view.
               </TD>
             </TR>
           ) : null}
@@ -180,6 +247,8 @@ function ModalForm({
           action_route: existing.action_route ?? "",
           cta_label: existing.cta_label ?? "",
           active: existing.active,
+          starts_at: toLocalInput(existing.starts_at),
+          ends_at: toLocalInput(existing.ends_at),
         }
       : emptyDraft,
   );
@@ -206,6 +275,8 @@ function ModalForm({
       action_route: draft.action_route.trim() || null,
       cta_label: draft.cta_label.trim() || null,
       active: draft.active,
+      starts_at: fromLocalInput(draft.starts_at),
+      ends_at: fromLocalInput(draft.ends_at),
     };
     const client = browserSupabase();
     const { error } = existing
@@ -294,6 +365,16 @@ function ModalForm({
           <div>
             <Label>Button label</Label>
             <Input value={draft.cta_label} onChange={(e) => set("cta_label", e.target.value)} placeholder="Upgrade" />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <Label>Starts</Label>
+            <Input type="datetime-local" value={draft.starts_at} onChange={(e) => set("starts_at", e.target.value)} />
+          </div>
+          <div>
+            <Label>Ends</Label>
+            <Input type="datetime-local" value={draft.ends_at} onChange={(e) => set("ends_at", e.target.value)} />
           </div>
         </div>
         <div className="flex items-center gap-3">

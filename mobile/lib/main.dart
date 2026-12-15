@@ -55,12 +55,14 @@ class _AuthGateState extends State<AuthGate> {
       if (backend.auth.currentSession != null) {
         syncProfileName();
         attachStoredReferral();
+        unawaited(enablePush());
       }
       if (mounted) setState(() {});
     });
     if (backend.auth.currentSession != null) {
       syncProfileName();
       attachStoredReferral();
+      unawaited(enablePush());
     }
   }
 

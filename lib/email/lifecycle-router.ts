@@ -100,6 +100,50 @@ async function sendResend(
   if (error) throw new Error(error.message);
 }
 
+async function recordMail(
+  env: LifecycleMailEnv,
+  row: {
+    userId: string;
+    email: string;
+    kind: "welcome" | "winback" | "billing";
+    title: string;
+    status: string;
+    scheduledAt?: string;
+    detail?: string;
+  },
+) {
+  if (!configured(env)) return;
+  const base = {
+    channel: "email",
+    audience: "one",
+    hemisphere: "ALL",
+    title: row.title,
+    body: row.detail ?? "",
+    recipient_count: 1,
+    status: row.status,
+  };
+  try {
+    await rest(env, "message_logs", {
+      method: "POST",
+      body: JSON.stringify({
+        ...base,
+        kind: row.kind,
+        provider: "resend",
+        recipient_email: row.email,
+        user_id: row.userId,
+        scheduled_at: row.scheduledAt ?? null,
+        detail: row.detail ?? null,
+      }),
+    });
+  } catch {
+    try {
+      await rest(env, "message_logs", { method: "POST", body: JSON.stringify(base) });
+    } catch {
+      // history is best-effort
+    }
+  }
+}
+
 async function sendWelcome(env: LifecycleMailEnv, to: string) {
   const message = welcomeEmail();
   await sendResend(env, { to, subject: message.subject, html: message.html, tag: "welcome" });
@@ -111,8 +155,29 @@ async function sendBilling(env: LifecycleMailEnv, to: string) {
 }
 
 async function sendWinback(env: LifecycleMailEnv, userId: string, to: string, row: WinbackRow) {
-  if (youngerThan(row.winback_email_sent_at, WINBACK_COOLDOWN_DAYS)) return "skipped" as const;
-  if (!env.RESEND_API_KEY) throw new Error("RESEND_API_KEY is not set");
+  const subject = winbackEmail("https://cropplot.com/pricing").subject;
+  if (youngerThan(row.winback_email_sent_at, WINBACK_COOLDOWN_DAYS)) {
+    await recordMail(env, {
+      userId,
+      email: to,
+      kind: "winback",
+      title: subject,
+      status: "skipped",
+      detail: "Within the 30-day cooldown",
+    });
+    return "skipped" as const;
+  }
+  if (!env.RESEND_API_KEY) {
+    await recordMail(env, {
+      userId,
+      email: to,
+      kind: "winback",
+      title: subject,
+      status: "failed",
+      detail: "RESEND_API_KEY is not set",
+    });
+    throw new Error("RESEND_API_KEY is not set");
+  }
 
   const token = winbackToken();
   const now = new Date();
@@ -133,14 +198,24 @@ async function sendWinback(env: LifecycleMailEnv, userId: string, to: string, ro
   });
   if (!claimed.length) return "skipped" as const;
 
-  const message = winbackEmail(`https://cropplot.com/pricing?winback=${token}`);
+  const message = winbackEmail(`https://cropplot.com/pricing/?winback=${token}`);
+  const scheduledAt = new Date(now.getTime() + WINBACK_DELAY_MS).toISOString();
   try {
     await sendResend(env, {
       to,
       subject: message.subject,
       html: message.html,
       tag: "winback",
-      scheduledAt: new Date(now.getTime() + WINBACK_DELAY_MS).toISOString(),
+      scheduledAt,
+    });
+    await recordMail(env, {
+      userId,
+      email: to,
+      kind: "winback",
+      title: message.subject,
+      status: "scheduled",
+      scheduledAt,
+      detail: "20% annual offer, link expires in 7 days",
     });
   } catch (error) {
     try {
@@ -161,6 +236,14 @@ async function sendWinback(env: LifecycleMailEnv, userId: string, to: string, ro
         }),
       );
     }
+    await recordMail(env, {
+      userId,
+      email: to,
+      kind: "winback",
+      title: message.subject,
+      status: "failed",
+      detail: error instanceof Error ? error.message : "send failed",
+    });
     throw error;
   }
   return "winback" as const;
@@ -177,12 +260,47 @@ export async function routeLifecycleEmail(input: { env: LifecycleMailEnv } & Lif
   const billing =
     notice === "billing_issue" && (oldStatus !== newStatus || (oldStatus === "active" && newStatus === "active"));
   if (billing) {
-    await sendBilling(env, to);
-    return "billing" as const;
+    const message = billingEmail();
+    try {
+      await sendBilling(env, to);
+      await recordMail(env, {
+        userId,
+        email: to,
+        kind: "billing",
+        title: message.subject,
+        status: "sent",
+        detail: "Payment failed",
+      });
+      return "billing" as const;
+    } catch (error) {
+      await recordMail(env, {
+        userId,
+        email: to,
+        kind: "billing",
+        title: message.subject,
+        status: "failed",
+        detail: error instanceof Error ? error.message : "send failed",
+      });
+      throw error;
+    }
   }
   if (oldStatus !== "active" && newStatus === "active") {
-    await sendWelcome(env, to);
-    return "welcome" as const;
+    const message = welcomeEmail();
+    try {
+      await sendWelcome(env, to);
+      await recordMail(env, { userId, email: to, kind: "welcome", title: message.subject, status: "sent" });
+      return "welcome" as const;
+    } catch (error) {
+      await recordMail(env, {
+        userId,
+        email: to,
+        kind: "welcome",
+        title: message.subject,
+        status: "failed",
+        detail: error instanceof Error ? error.message : "send failed",
+      });
+      throw error;
+    }
   }
   if (newStatus === "canceled" && oldStatus !== "canceled") {
     return sendWinback(env, userId, to, row ?? {

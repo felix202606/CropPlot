@@ -152,12 +152,33 @@ export async function logMessage(
     body: string;
     recipient_count: number;
     status: string;
+    kind?: string;
+    provider?: string;
+    detail?: string | null;
   },
 ) {
+  const base = {
+    channel: row.channel,
+    audience: row.audience,
+    hemisphere: row.hemisphere,
+    title: row.title,
+    body: row.body,
+    recipient_count: row.recipient_count,
+    status: row.status,
+  };
   try {
-    await sbInsert(env, "message_logs", row);
+    await sbInsert(env, "message_logs", {
+      ...base,
+      kind: row.kind ?? "broadcast",
+      provider: row.provider ?? null,
+      detail: row.detail ?? null,
+    });
   } catch {
-    // history logging is best-effort
+    try {
+      await sbInsert(env, "message_logs", base);
+    } catch {
+      // history logging is best-effort
+    }
   }
 }
 

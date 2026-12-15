@@ -67,6 +67,9 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
       body,
       recipient_count: emails.length,
       status: "failed",
+      kind: "broadcast",
+      provider: "brevo",
+      detail: error instanceof Error ? error.message : "Send failed",
     });
     return Response.json(
       { error: error instanceof Error ? error.message : "Send failed" },
@@ -82,6 +85,9 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     body,
     recipient_count: emails.length,
     status,
+    kind: "broadcast",
+    provider: "brevo",
+    detail: status === "queued" ? "Brevo is not configured" : null,
   });
 
   return Response.json({ recipients: emails.length, status });

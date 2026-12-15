@@ -6,7 +6,7 @@ import { syncGrowth } from "@/lib/growth";
 import { readStoredWinback } from "@/lib/winback";
 import { hasProAccess } from "@/lib/subscription";
 import type { Session } from "@supabase/supabase-js";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 function supabase() {
   return browserSupabase();
@@ -25,10 +25,24 @@ export function AccountForm() {
   const [invite, setInvite] = useState<{ code: string; invited: number } | null>(null);
   const [portalBusy, setPortalBusy] = useState(false);
   const [winback, setWinback] = useState<string | null>(null);
+  const [resendIn, setResendIn] = useState(0);
+  const codeInput = useRef<HTMLInputElement>(null);
+  const triedCode = useRef("");
 
   useEffect(() => {
     setWinback(readStoredWinback());
   }, [session]);
+
+  useEffect(() => {
+    if (!codeSent) return;
+    codeInput.current?.focus();
+  }, [codeSent]);
+
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const timer = window.setTimeout(() => setResendIn((seconds) => seconds - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendIn]);
 
   useEffect(() => {
     const auth = supabase().auth;
@@ -118,19 +132,35 @@ export function AccountForm() {
       setMessage(otpError.message);
       return;
     }
+    setCode("");
+    triedCode.current = "";
     setCodeSent(true);
+    setResendIn(30);
     setError(false);
-    setMessage("We sent a 6-digit code to that email.");
+    setMessage(`We sent a 6-digit code to ${address}.`);
   }
 
-  async function verifyCode(event: FormEvent) {
-    event.preventDefault();
-    const token = code.trim();
+  function onCodeInput(raw: string) {
+    const digits = raw.replace(/\D/g, "").slice(0, 6);
+    setCode(digits);
+    if (error) {
+      setError(false);
+      setMessage(null);
+    }
+    if (digits.length === 6) void verifyCode(undefined, digits);
+  }
+
+  async function verifyCode(event?: FormEvent, tokenOverride?: string) {
+    event?.preventDefault();
+    const token = (tokenOverride ?? code).trim();
     if (!/^\d{6}$/.test(token)) {
       setError(true);
-      setMessage("Enter the 6-digit code from the email.");
+      setMessage("Enter all 6 digits from the email.");
       return;
     }
+    if (busy) return;
+    if (!event && triedCode.current === token) return;
+    triedCode.current = token;
     setBusy(true);
     setMessage(null);
     const { data, error: verifyError } = await supabase().auth.verifyOtp({
@@ -142,6 +172,7 @@ export function AccountForm() {
     if (verifyError) {
       setError(true);
       setMessage(verifyError.message);
+      codeInput.current?.focus();
       return;
     }
     const created = data.user?.created_at ? Date.parse(data.user.created_at) : 0;
@@ -215,14 +246,20 @@ export function AccountForm() {
 
   return (
     <form
-      onSubmit={codeSent ? verifyCode : sendCode}
+      onSubmit={codeSent ? (event) => void verifyCode(event) : sendCode}
       className="mx-auto flex max-w-md flex-col gap-3 rounded-3xl bg-white p-8 shadow-sm ring-1 ring-soil-100"
     >
+      <div>
+        <h2 className="font-display text-3xl font-semibold text-leaf-900">Sign in</h2>
+        <p className="mt-2 text-sm leading-6 text-soil-900/70">
+          Google, Apple, or a 6-digit code from CropPlot. A new email gets an account when you enter the code.
+        </p>
+      </div>
       <button
         type="button"
         disabled={busy}
         onClick={() => oauth("google")}
-        className="rounded-full border border-soil-100 px-5 py-3 text-sm font-semibold hover:bg-soil-50 disabled:opacity-60"
+        className="mt-2 rounded-full border border-soil-100 px-5 py-3 text-sm font-semibold hover:bg-soil-50 disabled:opacity-60"
       >
         Continue with Google
       </button>
@@ -234,34 +271,61 @@ export function AccountForm() {
       >
         Continue with Apple
       </button>
-      <p className="py-2 text-center text-sm text-soil-900/60">or use email</p>
-      <label className="text-sm font-medium" htmlFor="email">
-        Email
-      </label>
-      <input
-        id="email"
-        type="email"
-        autoComplete="email"
-        value={email}
-        readOnly={codeSent}
-        onChange={(event) => setEmail(event.target.value)}
-        className="rounded-xl border border-soil-100 px-3 py-2 read-only:bg-soil-50"
-      />
+      <p className="py-1 text-center text-sm text-soil-900/50">or email</p>
       {codeSent ? (
-        <>
+        <p className="text-sm text-soil-900/80">
+          Code sent to <span className="font-semibold">{email.trim()}</span>
+        </p>
+      ) : (
+        <label className="block text-sm font-medium" htmlFor="email">
+          Email
+          <input
+            id="email"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            className="mt-1 w-full rounded-xl border border-soil-100 px-3 py-2 font-normal"
+          />
+        </label>
+      )}
+      {codeSent ? (
+        <div>
           <label className="text-sm font-medium" htmlFor="code">
             6-digit code
           </label>
-          <input
-            id="code"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            value={code}
-            onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
-            className="rounded-xl border border-soil-100 px-3 py-2 tracking-[0.3em]"
-          />
-        </>
+          <div className="relative mt-2" onClick={() => codeInput.current?.focus()}>
+            <div className="flex gap-2" aria-hidden="true">
+              {Array.from({ length: 6 }, (_, index) => {
+                const digit = code[index] ?? "";
+                const active = index === Math.min(code.length, 5);
+                return (
+                  <div
+                    key={index}
+                    className={`flex h-14 flex-1 items-center justify-center rounded-xl border bg-soil-50 text-2xl font-semibold ${
+                      error ? "border-red-400" : active ? "border-leaf-600 ring-2 ring-leaf-100" : "border-soil-100"
+                    }`}
+                  >
+                    {digit}
+                  </div>
+                );
+              })}
+            </div>
+            <input
+              ref={codeInput}
+              id="code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              aria-label="6-digit code"
+              maxLength={6}
+              value={code}
+              onChange={(event) => onCodeInput(event.target.value)}
+              className="sr-only"
+            />
+          </div>
+          <p className="mt-2 text-xs text-soil-900/55">Six digits. It fills in as soon as the last one is entered.</p>
+        </div>
       ) : null}
       {message ? (
         <p className={error ? "text-sm text-red-700" : "text-sm text-leaf-700"}>{message}</p>
@@ -281,13 +345,15 @@ export function AccountForm() {
             onClick={() => {
               setCodeSent(false);
               setCode("");
+              triedCode.current = "";
               setMessage(null);
+              setError(false);
             }}
           >
             Use a different email
           </button>
-          <button type="button" disabled={busy} onClick={() => void sendCode()}>
-            Resend code
+          <button type="button" disabled={busy || resendIn > 0} onClick={() => void sendCode()}>
+            {resendIn > 0 ? `Resend in ${resendIn}s` : "Resend code"}
           </button>
         </div>
       ) : null}

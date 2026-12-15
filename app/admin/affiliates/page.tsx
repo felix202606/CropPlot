@@ -2,6 +2,7 @@
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardTitle, CardValue } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
@@ -11,6 +12,19 @@ import { browserSupabase } from "@/lib/supabase-browser";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 const webCoupon = "AGENT_10_OFF";
+
+type ReferralLedgerRow = {
+  id: string;
+  agent_id: string | null;
+  referred_id: string;
+  code: string;
+  commission_cents: number;
+  commission_status: "pending" | "approved" | "paid" | "refunded";
+  created_at: string;
+  paid_at: string | null;
+  email?: string | null;
+  subscription_status?: string | null;
+};
 
 type WithdrawalRow = {
   id: string;
@@ -40,6 +54,8 @@ export default function AffiliatesPage() {
   const [paypal, setPaypal] = useState("");
   const [payoutMethod, setPayoutMethod] = useState<"paypal" | "bank" | "other">("paypal");
   const [withdrawals, setWithdrawals] = useState<WithdrawalRow[]>([]);
+  const [referrals, setReferrals] = useState<ReferralLedgerRow[]>([]);
+  const [agentFilter, setAgentFilter] = useState("all");
   const [editing, setEditing] = useState<AffiliateRow | null>(null);
   const [editName, setEditName] = useState("");
   const [editEmail, setEditEmail] = useState("");
@@ -52,21 +68,44 @@ export default function AffiliatesPage() {
 
   const load = useCallback(async () => {
     const client = browserSupabase();
-    const [{ data: rows, error: rowError }, { data: bals, error: balanceError }, { data: draws, error: drawError }] = await Promise.all([
+    const [{ data: rows, error: rowError }, { data: bals, error: balanceError }, { data: draws, error: drawError }, { data: refs, error: refError }] =
+      await Promise.all([
       client
         .from("agents")
         .select("id,name,email,code,status,commission_percent,paypal_email,payout_method,stripe_coupon_id,note,created_at")
         .order("created_at"),
       client.from("affiliate_balances").select("agent_id,name,code,commission_percent,paypal_email,earned_cents,paid_cents,due_cents"),
       client.from("affiliate_withdrawals").select("id,agent_id,amount_cents,status,created_at,paid_at").order("created_at", { ascending: false }),
+      client
+        .from("referrals")
+        .select("id,agent_id,referred_id,code,commission_cents,commission_status,created_at,paid_at")
+        .not("agent_id", "is", null)
+        .order("created_at", { ascending: false })
+        .limit(200),
     ]);
     if (rowError) {
       setError(rowError.message);
       return;
     }
-    setError(balanceError?.message ?? drawError?.message ?? null);
+    const ledger = (refs ?? []) as ReferralLedgerRow[];
+    const referredIds = [...new Set(ledger.map((row) => row.referred_id))];
+    const people = referredIds.length
+      ? await client.from("profiles").select("id,email,subscription_status").in("id", referredIds)
+      : { data: [], error: null };
+    const byId = new Map((people.data ?? []).map((person) => [person.id as string, person]));
+    setError(balanceError?.message ?? drawError?.message ?? refError?.message ?? people.error?.message ?? null);
     setAgents((rows ?? []) as AffiliateRow[]);
     setWithdrawals((draws ?? []) as WithdrawalRow[]);
+    setReferrals(
+      ledger.map((row) => {
+        const person = byId.get(row.referred_id);
+        return {
+          ...row,
+          email: (person?.email as string | null) ?? null,
+          subscription_status: (person?.subscription_status as string | null) ?? null,
+        };
+      }),
+    );
     const map: Record<string, AffiliateBalance> = {};
     for (const b of (bals ?? []) as AffiliateBalance[]) map[b.agent_id] = b;
     setBalances(map);
@@ -196,7 +235,30 @@ export default function AffiliatesPage() {
 
   return (
     <div>
-      <h1 className="mb-6 font-display text-3xl font-semibold text-leaf-900">Affiliates</h1>
+      <h1 className="font-display text-3xl font-semibold text-leaf-900">Affiliates</h1>
+      <p className="mt-2 mb-6 max-w-3xl text-sm text-soil-900/70">
+        Each link is one code for the website and the app. Commission is approved when the referred member pays, and due
+        drops when you mark a payout or a withdrawal as paid.
+      </p>
+
+      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Card>
+          <CardTitle>Affiliates</CardTitle>
+          <CardValue>{agents.length.toLocaleString()}</CardValue>
+        </Card>
+        <Card>
+          <CardTitle>Earned</CardTitle>
+          <CardValue>{money(Object.values(balances).reduce((sum, row) => sum + row.earned_cents, 0))}</CardValue>
+        </Card>
+        <Card>
+          <CardTitle>Due</CardTitle>
+          <CardValue>{money(Object.values(balances).reduce((sum, row) => sum + row.due_cents, 0))}</CardValue>
+        </Card>
+        <Card>
+          <CardTitle>Open withdrawals</CardTitle>
+          <CardValue>{withdrawals.filter((row) => row.status === "requested").length.toLocaleString()}</CardValue>
+        </Card>
+      </div>
 
       {notice ? <p className="mb-4 text-sm text-leaf-700">{notice}</p> : null}
       {error ? <p className="mb-4 text-sm text-red-600">{error}</p> : null}
@@ -361,6 +423,72 @@ export default function AffiliatesPage() {
             <TR>
               <TD colSpan={8} className="py-8 text-center text-soil-900/50">
                 No affiliates yet.
+              </TD>
+            </TR>
+          ) : null}
+        </TBody>
+      </Table>
+
+      <div className="mt-10 mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-display text-2xl font-semibold text-leaf-900">Referred members</h2>
+        <select
+          value={agentFilter}
+          onChange={(event) => setAgentFilter(event.target.value)}
+          className="h-10 rounded-xl border border-soil-100 bg-white px-3 text-sm"
+        >
+          <option value="all">All affiliates</option>
+          {agents.map((agent) => (
+            <option key={agent.id} value={agent.id}>
+              {agent.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <Table>
+        <THead>
+          <TR>
+            <TH>Affiliate</TH>
+            <TH>Member</TH>
+            <TH>Joined</TH>
+            <TH>Plan</TH>
+            <TH>Commission</TH>
+            <TH>Status</TH>
+          </TR>
+        </THead>
+        <TBody>
+          {referrals
+            .filter((row) => agentFilter === "all" || row.agent_id === agentFilter)
+            .map((row) => {
+              const agent = agents.find((item) => item.id === row.agent_id);
+              return (
+                <TR key={row.id}>
+                  <TD>{agent?.name ?? row.code}</TD>
+                  <TD>{row.email ?? "—"}</TD>
+                  <TD>{day(row.created_at)}</TD>
+                  <TD className="capitalize">{row.subscription_status ?? "—"}</TD>
+                  <TD>{money(row.commission_cents)}</TD>
+                  <TD>
+                    <Badge
+                      tone={
+                        row.commission_status === "paid"
+                          ? "green"
+                          : row.commission_status === "approved"
+                            ? "blue"
+                            : row.commission_status === "refunded"
+                              ? "red"
+                              : "amber"
+                      }
+                    >
+                      {row.commission_status}
+                    </Badge>
+                  </TD>
+                </TR>
+              );
+            })}
+          {referrals.filter((row) => agentFilter === "all" || row.agent_id === agentFilter).length === 0 ? (
+            <TR>
+              <TD colSpan={6} className="py-8 text-center text-soil-900/50">
+                No referred members yet.
               </TD>
             </TR>
           ) : null}
